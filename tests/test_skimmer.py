@@ -131,7 +131,8 @@ def test_decode_gather_path_equals_parallel(monkeypatch):
 
 def test_online_decode_equals_parallel():
     torch.manual_seed(0)
-    model = SkimmerLM(CFG).eval()
+    # float64: PKM and MoE top-k picks sit ~1e-5 from a tie, which float32 rounding flips on some CI CPUs
+    model = SkimmerLM(CFG).double().eval()
     with torch.no_grad():
         model.planner.mlp[2].weight.mul_(20)  # spread mode and replan logits so several modes occur
     idx = torch.randint(0, 256, (2, T))

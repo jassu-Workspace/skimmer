@@ -227,7 +227,7 @@ class SkimmerLM(nn.Module):
         if state.span_start is None:
             state.span_start, state.mode_host, state.mode = [0] * B, list(best_h), best.clone()
             state.focus_idx = torch.full((B, cfg.focus_k), -1, dtype=torch.long, device=best.device)
-            state.focus_logp = torch.zeros(B, cfg.focus_k, device=best.device)
+            state.focus_logp = torch.zeros(B, cfg.focus_k, device=best.device, dtype=self.embed.weight.dtype)
         n = (t + 1) // cfg.segment
         logp = None
         for b in range(B):
