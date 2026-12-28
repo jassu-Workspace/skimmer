@@ -37,3 +37,19 @@ def n_attention_layers(cfg: ModelConfig) -> int:
 def kv_bytes(tokens: int, cfg: ModelConfig, bytes_per_elem: int = 2) -> int:
     """Bytes of K and V read for `tokens` entries across all attention layers."""
     return tokens * n_attention_layers(cfg) * 2 * cfg.n_kv_heads * cfg.head_dim * bytes_per_elem
+
+
+def flops_forward(cfg: ModelConfig, seq_len: int) -> int:
+    """Analytic matmul FLOPs of one forward pass of L0 (all modes FULL), batch 1.
+
+    Counts every Linear (2*m*n*k) and the two T x T attention products, as torch's FlopCounterMode does.
+    """
+    if cfg.arch != "L0":
+        raise ValueError("flops_forward covers L0 only; hybrid FLOPs are measured with FlopCounterMode")
+    T, d, hd = seq_len, cfg.d_model, cfg.head_dim
+    qo = 2 * T * d * cfg.n_heads * hd * 2
+    kv = 2 * T * d * cfg.n_kv_heads * hd * 2
+    scores = 2 * 2 * T * T * cfg.n_heads * hd
+    ffn = 2 * T * d * cfg.d_ff * 3
+    head = 2 * T * d * cfg.vocab_size
+    return cfg.n_layers * (qo + kv + scores + ffn) + head
