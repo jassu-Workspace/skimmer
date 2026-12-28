@@ -123,7 +123,7 @@ def main(argv=None) -> None:
     ckpt_path, step = out / "ckpt.pt", 0
     run_args = {k: v for k, v in vars(args).items() if k not in RUN_CONTROL}
     if ckpt_path.exists():
-        ck = torch.load(ckpt_path, map_location=device, weights_only=False)
+        ck = torch.load(ckpt_path, map_location=device, weights_only=True)
         if ck["run_args"] != run_args:
             raise SystemExit(f"{ckpt_path} is from a different run: {ck['run_args']} vs {run_args}")
         raw.load_state_dict(ck["model"])
@@ -201,6 +201,10 @@ def main(argv=None) -> None:
             log({"event": "eval", "step": step, "val_loss": evaluate()})
         now = time.time()
         out_of_time = now - t_start >= args.max_minutes * 60
+        if ddp:  # rank 0's clock decides, or one rank stops while the other waits in all-reduce forever
+            flag = torch.tensor([out_of_time], device=device)
+            dist.broadcast(flag, 0)
+            out_of_time = bool(flag.item())
         if step == total or out_of_time or now - t_ckpt >= args.ckpt_minutes * 60:
             save()
             t_ckpt = now

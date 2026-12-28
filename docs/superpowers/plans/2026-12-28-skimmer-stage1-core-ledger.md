@@ -42,3 +42,17 @@ Task 14: Ruling: forward(idx, modes=None, plan=None, explore=False) — a fixed 
 Task 14: Ruling: L4 decode takes the plan from the caller in this phase; online planning inside step (planner per token, held spans) is deferred to the Phase 1c/2 plans where decode speed is measured — cost if wrong: Phase 2 must add it before speed tests.
 Task 14: complete (commits 2c0e1f9..0373b9c, tests: bash -c '.venv/bin/ruff check src tests && .venv/bin/pytest -q' → exit 0 — 103 passed in 47.97s (log: task-14-tests.log))
 Task 15: complete (commits 0373b9c..50f1d83, tests: tools/ci_wait.sh → exit 0 — CI PASS (50f1d83f356f8fae5acaaaaec75c2f225d9159e7) (log: task-15-tests.log))
+
+## 2026-12-28 evening: 1a leftovers and Phase 1c (data, training loop)
+Final: fixed mask memory — build_planned_mask now scatters chosen-segment logp into a (B, Tq, n_key_segments+1) table and gathers by key segment; no (B, Tq, k, n_keys) tensor — test_mask_matches_dense_reference (refactor guard: equal to the old dense formula, grad reaches focus_logp), suite 113/113.
+Final: fixed review 2 — deleted Attention.step kv_index/bias path (no caller).
+Final: security follow-ups — fla pinned to 0.6.2 in env_check.py; CI permissions: contents: read. Actions SHA pinning not done (optional).
+1c: Ruling: tokenizers pinned to 0.23.3 in the data-prep notebook — 1.0.x has no Python trainer API — cost if wrong: none; Kaggle installs the pin.
+1c: Ruling: the 10% synthetic mix (recall, facts, arithmetic) is deferred to the eval-harness work — its held-out entities must match the eval (spec §7); it will be its own shard, mixed at load time — cost if wrong: Stage A runs need the mix added before Phase 3.
+1c: Ruling: val = first 20k docs of FineWeb-Edu file 000, tokenizer trained on the next 400k docs (which stay in train) — cost if wrong: none.
+1c: Ruling: optimizer defaults (not pinned by spec): AdamW lr 2e-3, betas (0.9, 0.95), wd 0.1 on ≥2-D params, 2% linear warmup, cosine to 10%, clip 1.0, 8×8×2048 tokens per GPU step — Phase 2 tunes them on XS — cost if wrong: retune before Phase 3.
+1c: Ruling: L4 val loss is measured in all-FULL mode during Stage A, a stable number comparable to L3 — cost if wrong: add a mode-mixed val later.
+1c: Ruling: each step reseeds torch and the data generator from (seed, rank, step), so resume is exact without saving RNG state — test_train_logs_checkpoints_and_resumes_exactly.
+1c: Final: fixed hold_plan crash when T < segment (zero segments) — test_hold_plan_shorter_than_one_segment RED→GREEN.
+1c: Final: fixed DDP hang risk — out_of_time comes from rank 0 by broadcast; checked with torchrun 2×CPU gloo (stop, resume, done).
+1c: Phase 2 checks: the fp16 autocast mask dtype (build_planned_mask gets x.dtype = fp32 residual while SDPA sees fp16 q), DDP on 2×T4 with nccl, and the fla kernel wiring.

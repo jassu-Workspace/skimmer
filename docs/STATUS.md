@@ -3,15 +3,14 @@
 **After compaction, read first:** [session handoff](superpowers/plans/2026-12-28-session-handoff.md). Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Phases 0–8, about 16–18 weeks, ≤ $5. Full plan only (the 3-week pilot was declined).
 
 ## Where we are
-- **Phase 0 (setup): about half done.**
-- **Phase 1a (model core): built.** 15/15 tasks, 112 tests, CI green on Python 3.11 and 3.12, branch `skimmer-stage1-core`. Ledger with every ruling: [stage1-core-ledger](superpowers/plans/2026-12-28-skimmer-stage1-core-ledger.md).
-- Phase 1a leftovers:
-  - review fix 1: mask memory at S size;
-  - fix 2: delete the unused decode `kv_index`;
-  - security follow-ups: pin fla in env_check, CI `permissions: contents: read`;
-  - XS smoke run (`tools/xs_smoke.py`) on Kaggle CPU;
-  - merge to main (author's yes).
-- **Phase 1b and 1c: not started.**
+- **Phase 0 (setup): about half done.** Data prep notebook ready; the author runs it on Kaggle.
+- **Phase 1a (model core): done.** Leftovers fixed (mask memory, dead decode path, fla pin, CI read-only). 117 tests.
+- **Phase 1c: data prep and training loop built.**
+  - `kaggle/data-prep/data_prep.ipynb`: 16K BPE (tokenizers 0.23.3) + ~3B uint16 tokens. Author: Save & Run All, then Output → New Dataset `skimmer-fineweb-16k`.
+  - `src/skimmer/train.py`: Stage A, fp16+GradScaler, DDP, JSONL log, 30-min atomic checkpoints, exact resume. DDP checked on 2×CPU gloo.
+  - `kaggle/xs-check/xs_check.ipynb`: Phase 1a exit check (`XS SMOKE PASS`).
+  - Deferred: 10% synthetic mix and the eval harness (tomorrow, with 1b). Rulings in the [ledger](superpowers/plans/2026-12-28-skimmer-stage1-core-ledger.md).
+- **Phase 1b: not started** (not needed until Phase 4).
 
 ## Done
 - Design doc v2, **Skimmer**: [spec](specs/2026-12-28-hybrid-architecture-design.md).
@@ -29,17 +28,15 @@
 ## Phase 0 checklist
 - [x] Git repo and public GitHub repo
 - [x] Kaggle GPU pipeline proven (env check)
-- [ ] Free cloud CI (GitHub Actions), done in Phase 1a Task 1
+- [x] Free cloud CI (GitHub Actions)
 - [ ] Data: tokenizer plus ~3B-token shards as a Kaggle dataset (Phase 1c plan)
 - [ ] arXiv endorser (author)
 - [ ] Hugging Face and OpenReview accounts (author)
 
 ## Next (in order)
-Tonight (2026-12-28, 18:50–23:00): 1a leftovers → data-prep Kaggle CPU notebook (author runs it overnight) → 1c training loop → XS-check notebook → merge.
-1b and the 1c test harness move to tomorrow; 1b is not needed until Phase 4.
-1. **Claude:** do the Phase 1a leftovers above.
-2. **Claude:** write and build Phase 1b (B1–B4 rivals, ablations) and 1c (data, training loop, eval). Keep both minimal; no over-engineering.
-3. **Author:** run the Kaggle CPU jobs (XS smoke, data prep) in the web UI; say yes to merge.
+1. **Author:** run `kaggle/data-prep/data_prep.ipynb` and `kaggle/xs-check/xs_check.ipynb` on Kaggle (CPU).
+2. **Claude (tomorrow):** Phase 1b (B1–B4 rivals, ablations), the 1c eval harness, the 10% synthetic mix. Minimal.
+3. **Phase 2** GPU port: wire fla kernels into GDN, fix the fp16 autocast mask dtype, DDP on 2×T4 (nccl).
 4. **Phase 2 checklist**, carried from the T4 check:
    - prove the fla kernels are correct against our own reference;
    - retest the earlier illegal-memory-access case (B=2, T=512, final state, no launch blocking);
