@@ -37,6 +37,7 @@ def test_run_order():
     assert run_order(replace(base, n_groups=3, loop_middle=False)) == [0, 1, 2]
     assert run_order(replace(base, n_groups=3, loop_middle=True)) == [0, 1, 1]
     assert run_order(replace(base, n_groups=4, loop_middle=True)) == [0, 1, 1, 2]
+    assert run_order(replace(base, n_groups=2, loop_middle=True)) == [0, 0]  # one physical group, run twice
 
 
 class _FakePKM(nn.Module):
@@ -62,3 +63,13 @@ def test_count_params():
     assert count_params(m) == 12
     assert count_params(m, exclude_embedding=False) == 52
     assert count_params(m, exclude_pkm=False) == 16
+
+
+def test_tiny_looped_presets_build_models():
+    from skimmer.model import SkimmerLM
+
+    for arch in ("L2", "L3", "L4"):
+        cfg = preset("TINY", arch)
+        assert max(run_order(cfg)) < cfg.n_groups - 1 + (not cfg.loop_middle)
+        SkimmerLM(cfg)
+

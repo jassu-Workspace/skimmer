@@ -71,15 +71,18 @@ def preset(size: str, arch: str) -> ModelConfig:
         moe_experts=8 if moe else 0,
         expert_d_ff=d_ff // 4 if moe else 0,
         loop_middle=moe,
-        pkm_blocks=(2 * g,) if step >= 3 else (),  # the middle FFN (layer index 2g of 4g)
+        pkm_blocks=((g - 1) * 2,) if step >= 3 else (),  # middle FFN of the 4(g-1) physical layers (L3+ loop)
     )
 
 
 def run_order(cfg: ModelConfig) -> list[int]:
-    """Effective order of physical groups. With the loop, group 1 runs twice and n_groups-1 groups exist."""
+    """Effective order of physical groups. With the loop, n_groups-1 physical groups exist and the middle one
+    (group 1, or group 0 when only one exists) runs twice."""
     if not cfg.loop_middle:
         return list(range(cfg.n_groups))
-    return [0, 1, *range(1, cfg.n_groups - 1)]
+    physical = cfg.n_groups - 1
+    m = 1 if physical >= 2 else 0  # the looped group: the middle one, or the only one
+    return [*range(m + 1), m, *range(m + 1, physical)]
 
 
 def count_params(model: nn.Module, exclude_embedding: bool = True, exclude_pkm: bool = True) -> int:
