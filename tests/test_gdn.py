@@ -93,7 +93,9 @@ def _fakes(calls):
         o, s = gdn_chunked(_bthd(q), _bthd(k), _bthd(v), g.transpose(1, 2), beta.transpose(1, 2), initial_state=initial_state)
         return _bthd(o), (s if output_final_state else None)
 
-    def rec(q, k, v, g, beta, initial_state=None, output_final_state=False):
+    def rec(q, k, v, g=None, gk=None, gv=None, beta=None, initial_state=None, output_final_state=False):
+        # fla 0.6.2 fused_recurrent order: a 5th positional argument lands in gk, the per-channel gate
+        assert gk is None and gv is None and beta is not None
         calls.append("rec")
         assert q.dtype == g.dtype == initial_state.dtype == torch.float32
         o, s = gdn_recurrent(_bthd(q), _bthd(k), _bthd(v), g.transpose(1, 2), beta.transpose(1, 2), initial_state)
