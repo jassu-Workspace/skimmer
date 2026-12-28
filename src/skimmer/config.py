@@ -49,8 +49,17 @@ _SIZES = {
 }
 
 
+# Widths that keep every ladder step within +-2% of L0's non-embedding parameters (PK memory excluded), found by
+# bisection in Phase 1a Task 15. L1 has no experts, so it matches through its dense FFN width; L2-L4 through
+# expert width, which also gives back the parameters lost to the loop and the memory (spec §13).
+_MATCHED_WIDTH = {
+    ("XS", "L1"): 512, ("XS", "L2"): 176, ("XS", "L3"): 232, ("XS", "L4"): 224,
+    ("S", "L1"): 1272, ("S", "L2"): 288, ("S", "L3"): 328, ("S", "L4"): 320,
+}
+
+
 def preset(size: str, arch: str) -> ModelConfig:
-    """Build the config for a ladder step at a size. Expert widths are tuned in Task 15."""
+    """Build the config for a ladder step at a size. XS and S widths are parameter-matched to L0."""
     if size not in _SIZES:
         raise ValueError(f"unknown size {size!r}; expected one of {sorted(_SIZES)}")
     if arch not in ARCHS:
@@ -58,6 +67,10 @@ def preset(size: str, arch: str) -> ModelConfig:
     d, h, kv, hd, g, d_ff, max_len, vocab = _SIZES[size]
     step = ARCHS.index(arch)
     moe = step >= 2  # L2+: Skip-MoE in every block and the group loop
+    width = _MATCHED_WIDTH.get((size, arch))
+    expert_d_ff = (width or d_ff // 4) if moe else 0
+    if arch == "L1" and width:
+        d_ff = width
     return ModelConfig(
         arch=arch,  # type: ignore[arg-type]
         d_model=d,
@@ -69,7 +82,7 @@ def preset(size: str, arch: str) -> ModelConfig:
         max_seq_len=max_len,
         vocab_size=vocab,
         moe_experts=8 if moe else 0,
-        expert_d_ff=d_ff // 4 if moe else 0,
+        expert_d_ff=expert_d_ff,
         loop_middle=moe,
         pkm_blocks=((g - 1) * 2,) if step >= 3 else (),  # middle FFN of the 4(g-1) physical layers (L3+ loop)
     )

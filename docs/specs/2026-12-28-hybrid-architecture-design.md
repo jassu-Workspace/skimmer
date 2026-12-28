@@ -167,6 +167,15 @@ Scope Planner reads h_pre (input of the first ATTN layer) + E(x_t), sets the mod
 
 Memory-table parameters are reported separately.
 
+**Final widths (Phase 1a Task 15, 2026-12-28).**
+- Shapes:
+  - S: d=512, 8 heads (4 KV), head 64, 3 groups (12 layers), L0 FFN 1536 → 37.76M non-embedding;
+  - XS: d=224, 7 heads, head 32, 2 groups, L0 FFN 576 → 4.71M.
+- Matched widths, each within ±2% of L0:
+  - L1 dense FFN: S 1272, XS 512.
+  - Expert width (8 experts) for L2/L3/L4: S 288/328/320, XS 176/232/224.
+- PK memory (excluded from the match): S 33.9M, XS 14.8M.
+
 ## 7. Experiments
 
 **Ladder (size S, equal training FLOPs, same data order, 3 seeds, paired t-tests):**
