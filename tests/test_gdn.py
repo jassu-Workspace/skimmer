@@ -3,6 +3,7 @@ import torch
 import torch.nn.functional as F
 
 from skimmer.config import preset
+from skimmer.layers import gdn
 from skimmer.layers.gdn import GatedDeltaNet, gdn_chunked, gdn_recurrent
 
 CFG = preset("TINY", "L1")
@@ -78,3 +79,50 @@ def test_state_size_constant():
         _, state = layer.step(torch.randn(1, 1, CFG.d_model), state)
         shapes.add(tuple(state.S.shape))
     assert len(shapes) == 1
+
+
+def _bthd(x):
+    return x.transpose(1, 2)
+
+
+def _fakes(calls):
+    """fla-layout (B, T, H, D) kernels built from our reference: prove the transposes and argument order."""
+
+    def chunk(q, k, v, g, beta, initial_state=None, output_final_state=False):
+        calls.append("chunk")
+        o, s = gdn_chunked(_bthd(q), _bthd(k), _bthd(v), g.transpose(1, 2), beta.transpose(1, 2), initial_state=initial_state)
+        return _bthd(o), (s if output_final_state else None)
+
+    def rec(q, k, v, g, beta, initial_state=None, output_final_state=False):
+        calls.append("rec")
+        assert q.dtype == g.dtype == initial_state.dtype == torch.float32
+        o, s = gdn_recurrent(_bthd(q), _bthd(k), _bthd(v), g.transpose(1, 2), beta.transpose(1, 2), initial_state)
+        return _bthd(o), s
+
+    return chunk, rec
+
+
+def test_kernel_path_matches_reference(monkeypatch):
+    torch.manual_seed(0)
+    layer = GatedDeltaNet(CFG).eval()
+    x = torch.randn(2, 40, CFG.d_model)
+    with torch.no_grad():
+        ref = layer(x)
+        st, ref_steps = None, []
+        for t in range(40):
+            y, st = layer.step(x[:, t : t + 1], st)
+            ref_steps.append(y)
+        calls = []
+        monkeypatch.setattr(gdn, "_kernels", lambda: _fakes(calls))
+        monkeypatch.setattr(gdn, "_use_kernels", lambda x: True)
+        assert torch.allclose(layer(x), ref, atol=1e-5)
+        st, steps = None, []
+        for t in range(40):
+            y, st = layer.step(x[:, t : t + 1], st)
+            steps.append(y)
+    assert torch.allclose(torch.cat(steps, 1), torch.cat(ref_steps, 1), atol=1e-5)
+    assert calls.count("chunk") == 1 and calls.count("rec") == 40
+
+
+def test_no_kernels_on_cpu():
+    assert not gdn._use_kernels(torch.zeros(1))

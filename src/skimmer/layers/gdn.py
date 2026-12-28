@@ -5,6 +5,7 @@ Rule: S_t = a_t S_{t-1} (I - b_t k_t k_t^T) + b_t v_t k_t^T,  o_t = S_t q_t / sq
 Tensors are (B, H, T, D); the state is stored as h = S^T with shape (B, H, K, V), as in fla.
 """
 
+import functools
 import math
 from dataclasses import dataclass
 
@@ -14,6 +15,25 @@ from torch import Tensor, nn
 
 from skimmer.config import ModelConfig
 from skimmer.layers.basic import RMSNorm
+
+
+@functools.lru_cache(maxsize=1)
+def _kernels():
+    """fla's (chunk, fused_recurrent) gated delta rule kernels, or None when fla is not installed."""
+    try:
+        from fla.ops.gated_delta_rule import chunk_gated_delta_rule, fused_recurrent_gated_delta_rule
+    except ImportError:
+        return None
+    return chunk_gated_delta_rule, fused_recurrent_gated_delta_rule
+
+
+def _use_kernels(x: Tensor) -> bool:
+    return x.is_cuda and _kernels() is not None
+
+
+def _bthd(x: Tensor, dtype: torch.dtype) -> Tensor:
+    """(B, H, T, ...) -> fla's (B, T, H, ...) layout."""
+    return x.transpose(1, 2).to(dtype).contiguous()
 
 
 def gdn_recurrent(q: Tensor, k: Tensor, v: Tensor, g: Tensor, beta: Tensor, initial_state: Tensor | None = None):
@@ -125,8 +145,13 @@ class GatedDeltaNet(nn.Module):
         q, k = F.normalize(self._heads(q, self.dk), dim=-1), F.normalize(self._heads(k, self.dk), dim=-1)
         v = self._heads(v, self.dv)
         g, beta = self._gates(x)
-        fn = gdn_chunked if mode == "chunk" else gdn_recurrent
-        o, _ = fn(q, k, v, g, beta)
+        if mode == "chunk" and _use_kernels(x):
+            chunk, _ = _kernels()
+            o, _ = chunk(*(_bthd(t, q.dtype) for t in (q, k, v, g, beta)))
+            o = o.transpose(1, 2)
+        else:
+            fn = gdn_chunked if mode == "chunk" else gdn_recurrent
+            o, _ = fn(q, k, v, g, beta)
         return self._out(o, x)
 
     def step(self, x_t: Tensor, state: GDNState | None) -> tuple[Tensor, GDNState]:
@@ -143,6 +168,12 @@ class GatedDeltaNet(nn.Module):
         q, k = F.normalize(self._heads(q, self.dk), dim=-1), F.normalize(self._heads(k, self.dk), dim=-1)
         v = self._heads(v, self.dv)
         g, beta = self._gates(x_t)
-        o, S = gdn_recurrent(q, k, v, g, beta, initial_state=S)
+        if _use_kernels(x_t):  # fp32: the fp16 recurrent kernel gives non-finite output on the T4
+            _, rec = _kernels()
+            f32 = torch.float32
+            o, S = rec(*(_bthd(t, f32) for t in (q, k, v, g, beta)), initial_state=S.float(), output_final_state=True)
+            o = o.transpose(1, 2).to(q.dtype)
+        else:
+            o, S = gdn_recurrent(q, k, v, g, beta, initial_state=S)
         new_tails = tuple(w[:, 1:] for w in windows)
         return self._out(o, x_t), GDNState(S, new_tails)  # type: ignore[arg-type]
