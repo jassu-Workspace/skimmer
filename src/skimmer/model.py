@@ -13,6 +13,7 @@ from skimmer.layers.gdn import GatedDeltaNet
 from skimmer.layers.moe import SkipMoE
 from skimmer.layers.pkm import ProductKeyMemory
 from skimmer.planner import Plan, PlannerOut, ScopePlanner, hold_plan, segment_logp
+from skimmer.rivals import make_plan as make_rival_plan
 
 
 @dataclass
@@ -140,6 +141,8 @@ class SkimmerLM(nn.Module):
         logp = segment_logp(out.query, seg_keys, self.cfg.segment)
         if modes is not None:  # Stage A: forced modes; segments still come from the planner query
             return hold_plan(modes, logp, self.cfg, explore=explore)
+        if self.cfg.planner != "skimmer":
+            return make_rival_plan(out, logp, self.cfg)
         return hold_plan(out.mode_logits.argmax(-1), logp, self.cfg, replan_prob=out.replan_logit.sigmoid())
 
     def forward(
