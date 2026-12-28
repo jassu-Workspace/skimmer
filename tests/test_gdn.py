@@ -1,0 +1,80 @@
+import pytest
+import torch
+import torch.nn.functional as F
+
+from skimmer.config import preset
+from skimmer.layers.gdn import GatedDeltaNet, gdn_chunked, gdn_recurrent
+
+CFG = preset("TINY", "L1")
+
+
+def _inputs(B=2, H=3, T=50, K=8, V=8, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    q = torch.randn(B, H, T, K, generator=g)
+    k = F.normalize(torch.randn(B, H, T, K, generator=g), dim=-1)
+    v = torch.randn(B, H, T, V, generator=g)
+    gate = F.logsigmoid(torch.randn(B, H, T, generator=g))
+    beta = torch.rand(B, H, T, generator=g)
+    return q, k, v, gate, beta
+
+
+@pytest.mark.parametrize("T", [1, 63, 64, 65, 200])
+def test_chunk_equals_recurrent(T):
+    q, k, v, gate, beta = _inputs(T=T)
+    o_r, s_r = gdn_recurrent(q, k, v, gate, beta)
+    o_c, s_c = gdn_chunked(q, k, v, gate, beta, chunk=64)
+    assert o_c.shape == o_r.shape
+    assert torch.allclose(o_c, o_r, atol=1e-4)
+    assert torch.allclose(s_c, s_r, atol=1e-4)
+
+
+def test_recurrent_matches_delta_rule_definition():
+    # S_t = a_t S_{t-1} (I - b_t k_t k_t^T) + b_t v_t k_t^T,  o_t = S_t q_t / sqrt(K)   (S is V x K here)
+    q, k, v, gate, beta = _inputs(B=1, H=1, T=6, K=4, V=3)
+    S = torch.zeros(3, 4)
+    expected = []
+    for t in range(6):
+        a, b, kt = gate[0, 0, t].exp(), beta[0, 0, t], k[0, 0, t]
+        S = a * S @ (torch.eye(4) - b * torch.outer(kt, kt)) + b * torch.outer(v[0, 0, t], kt)
+        expected.append(S @ q[0, 0, t] / 2.0)
+    o, _ = gdn_recurrent(q, k, v, gate, beta)
+    assert torch.allclose(o[0, 0], torch.stack(expected), atol=1e-5)
+
+
+def test_layer_no_future_leak():
+    torch.manual_seed(0)
+    layer = GatedDeltaNet(CFG)
+    x = torch.randn(2, 30, CFG.d_model)
+    x2 = x.clone()
+    x2[:, 17:] = torch.randn_like(x2[:, 17:])
+    assert torch.allclose(layer(x)[:, :17], layer(x2)[:, :17], atol=1e-5)
+
+
+def test_layer_step_equals_parallel():
+    torch.manual_seed(0)
+    layer = GatedDeltaNet(CFG)
+    x = torch.randn(2, 70, CFG.d_model)
+    full = layer(x)
+    state, ys = None, []
+    for t in range(70):
+        y, state = layer.step(x[:, t : t + 1], state)
+        ys.append(y)
+    assert torch.allclose(torch.cat(ys, dim=1), full, atol=1e-4)
+
+
+def test_layer_chunk_equals_recurrent_mode():
+    torch.manual_seed(0)
+    layer = GatedDeltaNet(CFG)
+    x = torch.randn(1, 90, CFG.d_model)
+    assert torch.allclose(layer(x, mode="chunk"), layer(x, mode="recurrent"), atol=1e-4)
+
+
+def test_state_size_constant():
+    torch.manual_seed(0)
+    layer = GatedDeltaNet(CFG)
+    shapes = set()
+    state = None
+    for t in range(40):
+        _, state = layer.step(torch.randn(1, 1, CFG.d_model), state)
+        shapes.add(tuple(state.S.shape))
+    assert len(shapes) == 1

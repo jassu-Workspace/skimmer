@@ -1,0 +1,209 @@
+"""SkimmerLM: one class builds every ladder step L0–L4 from a ModelConfig."""
+
+from dataclasses import dataclass, field
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor, nn
+
+from skimmer.config import LOCAL, ModelConfig, run_order
+from skimmer.layers.attention import Attention, KVCache, build_planned_mask
+from skimmer.layers.basic import RMSNorm, SwiGLU
+from skimmer.layers.gdn import GatedDeltaNet
+from skimmer.layers.moe import SkipMoE
+from skimmer.layers.pkm import ProductKeyMemory
+from skimmer.planner import Plan, PlannerOut, ScopePlanner, hold_plan, segment_logp
+
+
+@dataclass
+class ModelOut:
+    logits: Tensor
+    aux_loss: Tensor
+    stats: dict = field(default_factory=dict)
+
+
+@dataclass
+class DecodeState:
+    layers: list  # one entry per effective layer: KVCache for attention, GDNState (or None) for GDN
+    pos: int = 0
+
+
+def layer_kinds(cfg: ModelConfig) -> list[str]:
+    """Mixer kind per layer of one group: L0 is all RoPE attention; L1+ is [GDN, GDN, GDN, NoPE attention]."""
+    return ["attn_rope"] * 4 if cfg.arch == "L0" else ["gdn", "gdn", "gdn", "attn"]
+
+
+class Block(nn.Module):
+    """Pre-norm block. A looped block keeps one norm pair (and MoE router) per pass; mixer and experts are shared."""
+
+    def __init__(self, cfg: ModelConfig, kind: str, n_passes: int = 1):
+        super().__init__()
+        self.kind = kind
+        self.norms1 = nn.ModuleList(RMSNorm(cfg.d_model) for _ in range(n_passes))
+        self.norms2 = nn.ModuleList(RMSNorm(cfg.d_model) for _ in range(n_passes))
+        if kind == "gdn":
+            self.mixer = GatedDeltaNet(cfg)
+        else:
+            self.mixer = Attention(cfg, use_rope=kind == "attn_rope", planned=cfg.arch == "L4")
+        if cfg.moe_experts:
+            self.ffn = SkipMoE(cfg.d_model, cfg.moe_experts, cfg.expert_d_ff, cfg.moe_top_k, n_routers=n_passes)
+        else:
+            self.ffn = SwiGLU(cfg.d_model, cfg.d_ff)
+
+    def _ffn(self, h: Tensor, p: int) -> tuple[Tensor, Tensor]:
+        if isinstance(self.ffn, SkipMoE):
+            y, aux, _ = self.ffn(h, p)
+            return y, aux
+        return self.ffn(h), h.new_zeros(())  # SwiGLU or the shared ProductKeyMemory
+
+    def forward(self, x: Tensor, p: int = 0, **attn) -> tuple[Tensor, Tensor]:
+        h = self.norms1[p](x)
+        x = x + (self.mixer(h) if self.kind == "gdn" else self.mixer(h, **attn))
+        y, aux = self._ffn(self.norms2[p](x), p)
+        return x + y, aux
+
+    def step(self, x_t: Tensor, st, p: int = 0, **attn):
+        h = self.norms1[p](x_t)
+        if self.kind == "gdn":
+            y, st = self.mixer.step(h, st)
+        else:
+            y = self.mixer.step(h, st, **attn)
+        x_t = x_t + y
+        y, _ = self._ffn(self.norms2[p](x_t), p)
+        return x_t + y, st
+
+
+class SkimmerLM(nn.Module):
+    def __init__(self, cfg: ModelConfig):
+        super().__init__()
+        self.cfg = cfg
+        self.order = run_order(cfg)
+        n_physical = cfg.n_groups - 1 if cfg.loop_middle else cfg.n_groups
+        self.embed = nn.Embedding(cfg.vocab_size, cfg.d_model)
+        nn.init.normal_(self.embed.weight, std=0.02)
+        passes = [self.order.count(g) for g in range(n_physical)]
+        self.groups = nn.ModuleList(
+            nn.ModuleList(Block(cfg, kind, passes[g]) for kind in layer_kinds(cfg)) for g in range(n_physical)
+        )
+        if cfg.pkm_blocks:  # one shared memory replaces the FFN of the listed physical layers (spec C5)
+            physical = [blk for group in self.groups for blk in group]
+            if max(cfg.pkm_blocks) >= len(physical):
+                raise ValueError(f"pkm_blocks {cfg.pkm_blocks} out of range for {len(physical)} physical layers")
+            self.pkm = ProductKeyMemory(cfg.d_model, cfg.pkm_sub_keys, cfg.pkm_topk)
+            for i in cfg.pkm_blocks:
+                physical[i].ffn = self.pkm
+        # one Scope Planner shared by all attention layers; it reads h_pre, the input of the first attention layer
+        self.planner = ScopePlanner(cfg) if cfg.arch == "L4" else None
+        # second-pass input = first-pass output + beta * group input (spec C4 anchor, init 0.1)
+        self.loop_beta = nn.Parameter(torch.tensor(0.1)) if cfg.loop_middle else None
+        self.norm = RMSNorm(cfg.d_model)
+        self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
+        self.lm_head.weight = self.embed.weight  # tied
+
+    def schedule(self) -> list[tuple[int, int]]:
+        """(physical group, pass index) for each effective group."""
+        return [(g, self.order[:i].count(g)) for i, g in enumerate(self.order)]
+
+    def _effective_blocks(self):
+        for g, p in self.schedule():
+            for blk in self.groups[g]:
+                yield blk, p
+
+    def _run_groups(self, x: Tensor, run_block) -> Tensor:
+        group_in: dict[int, Tensor] = {}
+        for g, p in self.schedule():
+            if p == 0:
+                group_in[g] = x
+            else:
+                x = x + self.loop_beta * group_in[g]
+            for blk in self.groups[g]:
+                x = run_block(blk, x, p)
+        return x
+
+    def _first_attention(self, x: Tensor, emb: Tensor, p: int, blk: "Block") -> tuple[PlannerOut, Tensor]:
+        """Planner outputs from h_pre = x, and the first attention layer's segment summary keys (B, S, Hkv*D)."""
+        out = self.planner(x, emb)
+        _, k, v = blk.mixer._qkv(blk.norms1[p](x), torch.arange(x.shape[1], device=x.device))
+        sk, _ = blk.mixer.seg_index(k, v)
+        return out, sk.permute(0, 2, 1, 3).flatten(2)
+
+    def planner_out(self, idx: Tensor) -> PlannerOut:
+        """Planner outputs for idx. They depend only on layers before the first attention layer."""
+        x = emb = self.embed(idx)
+        for blk in self.groups[0]:
+            if blk.kind != "gdn":
+                return self.planner(x, emb)
+            x, _ = blk(x, 0)
+        raise ValueError("model has no attention layer")
+
+    def _make_plan(self, out: PlannerOut, seg_keys: Tensor, modes: Tensor | None, explore: bool) -> Plan:
+        logp = segment_logp(out.query, seg_keys, self.cfg.segment)
+        if modes is not None:  # Stage A: forced modes; segments still come from the planner query
+            return hold_plan(modes, logp, self.cfg, explore=explore)
+        return hold_plan(out.mode_logits.argmax(-1), logp, self.cfg, replan_prob=out.replan_logit.sigmoid())
+
+    def forward(
+        self, idx: Tensor, modes: Tensor | None = None, plan: Plan | None = None, explore: bool = False
+    ) -> ModelOut:
+        """L0–L3 ignore modes and plan. L4: a fixed plan, or forced modes (Stage A), or the planner's own plan."""
+        aux_total, stats = [], {}
+        emb = self.embed(idx)
+        T = idx.shape[1]
+        attn: dict = {}
+
+        def run(blk, x, p):
+            nonlocal plan
+            if self.planner is not None and blk.kind != "gdn" and not attn:
+                if plan is None:
+                    out, seg_keys = self._first_attention(x, emb, p, blk)
+                    plan = self._make_plan(out, seg_keys, modes, explore)
+                mask, kv_count = build_planned_mask(
+                    torch.arange(T, device=idx.device), T, plan.modes, plan.focus_idx, plan.focus_logp,
+                    T // self.cfg.segment, self.cfg, x.dtype,
+                )
+                attn.update(attn_mask=mask, local_rows=plan.modes == LOCAL)
+                stats.update(kv_count=kv_count, mode_hist=torch.bincount(plan.modes.flatten(), minlength=4))
+            x, aux = blk(x, p, **(attn if blk.kind != "gdn" else {}))
+            aux_total.append(aux)
+            return x
+
+        x = self._run_groups(emb, run)
+        return ModelOut(self.lm_head(self.norm(x)), torch.stack(aux_total).sum(), stats)
+
+    def loss(self, idx: Tensor, targets: Tensor, **kw) -> Tensor:
+        out = self(idx, **kw)
+        return F.cross_entropy(out.logits.flatten(0, 1), targets.flatten()) + out.aux_loss
+
+    def init_state(self, batch: int, max_len: int) -> DecodeState:
+        w = self.embed.weight
+        layers = [
+            None if blk.kind == "gdn" else KVCache.empty(batch, self.cfg, max_len, device=w.device, dtype=w.dtype)
+            for blk, _ in self._effective_blocks()
+        ]
+        return DecodeState(layers)
+
+    @torch.no_grad()
+    def step(self, idx_t: Tensor, state: DecodeState, plan: Plan | None = None) -> tuple[Tensor, DecodeState]:
+        """Decode one token. L4 needs the plan (B, T_total) from the caller in this phase."""
+        t = state.pos
+        attn: dict = {}
+        if self.planner is not None:
+            if plan is None:
+                raise ValueError("L4 decode needs a plan; online planning in step comes with the Phase 2 work")
+            sl = slice(t, t + 1)
+            mask, _ = build_planned_mask(
+                torch.tensor([t], device=idx_t.device), t + 1, plan.modes[:, sl], plan.focus_idx[:, sl],
+                plan.focus_logp[:, sl], (t + 1) // self.cfg.segment, self.cfg, self.embed.weight.dtype,
+            )
+            local = plan.modes[:, t] == LOCAL
+            attn = {"attn_mask": mask, "local_rows": local, "skip": bool(local.all())}
+        layer = iter(range(len(state.layers)))
+
+        def run(blk, x, p):
+            i = next(layer)
+            x, state.layers[i] = blk.step(x, state.layers[i], p, **(attn if blk.kind != "gdn" else {}))
+            return x
+
+        x = self._run_groups(self.embed(idx_t)[:, None], run)
+        state.pos += 1
+        return self.lm_head(self.norm(x))[:, 0], state

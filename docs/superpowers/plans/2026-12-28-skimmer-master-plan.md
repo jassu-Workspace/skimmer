@@ -23,7 +23,16 @@
 
 ---
 
-## Phase 0: setup (week 0–1)
+## Phase 0: setup (week 0–1) — IN PROGRESS (2026-12-28)
+
+Progress:
+- [x] Repo: the public repo is live.
+- [x] Kaggle pipeline: proven by the T4 env check (see STATUS).
+- [ ] CI: done in Phase 1a Task 1.
+- [ ] Data shards: Phase 1c plan.
+- [ ] arXiv endorser (author).
+- [ ] Hugging Face and OpenReview accounts (author).
+
 
 1. **Repo:** make this folder a git repo and create a **public** GitHub repo named `skimmer` (the author signs in with `gh auth login`).
 2. **Free cloud CI:** GitHub Actions runs all CPU tests on every push. It is free for public repos. This replaces laptop testing.
@@ -37,7 +46,13 @@
 
 **Exit:** the CI badge is green, a Kaggle notebook clones the repo and runs on a T4, and the data shards exist.
 
-## Phase 1: build the core (weeks 1–3)
+## Phase 1: build the core (weeks 1–3) — NOT STARTED
+
+The Phase 1a plan is written and waits for the author's approval. Phase 1 is split into three plans:
+- [2026-12-28-skimmer-stage1-core.md](2026-12-28-skimmer-stage1-core.md) (1a, core);
+- 1b (baselines and ablations), to be written;
+- 1c (data, training loop, eval), to be written.
+
 
 A detailed TDD build plan, written with the writing-plans skill, comes before any code. Order:
 
@@ -67,7 +82,11 @@ A detailed TDD build plan, written with the writing-plans skill, comes before an
 
 ## Phase 2: GPU port and go/no-go (week 3–4, about 5 Kaggle GPU hours)
 
-1. Check whether the `flash-linear-attention` kernels work on a T4 (sm_75). If not, use the chunked PyTorch fallback.
+1. Kernel check on the T4. Partly done on 2026-12-28:
+   - fla chunk fwd/bwd PASS;
+   - fp16 recurrent is non-finite, so use fp32 for decode;
+   - the fallback is too slow to train with.
+   - Still to do: prove correctness against our reference, and retest the earlier illegal-memory-access case.
 2. Measure throughput and memory for L0–L4 at S. **Re-estimate the whole schedule from these real numbers.**
 3. Fix the token budget per S run: about 0.8–1B tokens, roughly 20–25 tokens per parameter, the same for every model.
 4. Train XS with the planner.
