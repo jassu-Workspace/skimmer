@@ -35,13 +35,7 @@ Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Pha
 - [ ] Hugging Face and OpenReview accounts (author)
 
 ## Next (in order)
-Tonight's plan (2026-12-28, 18:50–23:00):
-1. 1a leftovers.
-2. Data-prep Kaggle CPU notebook; the author runs it (Save & Run All, unattended overnight).
-3. 1c training loop.
-4. XS-check notebook.
-5. Merge.
-
+Tonight (2026-12-28, 18:50–23:00): 1a leftovers → data-prep Kaggle CPU notebook (author runs it overnight) → 1c training loop → XS-check notebook → merge.
 1b and the 1c test harness move to tomorrow; 1b is not needed until Phase 4.
 1. **Claude:** do the Phase 1a leftovers above.
 2. **Claude:** write and build Phase 1b (B1–B4 rivals, ablations) and 1c (data, training loop, eval). Keep both minimal; no over-engineering.
