@@ -154,3 +154,36 @@ def test_decode_step_matches_parallel_with_plan():
                                      (t + 1) // G, CFG, x.dtype)
         y = attn.step(x[:, t : t + 1], cache, attn_mask=mask, local_rows=modes[:, t] == LOCAL)
         assert torch.allclose(y[:, 0], full[:, t], atol=1e-4), t
+
+
+def _old_mask(T, modes, focus_idx, focus_logp):
+    """The first version of build_planned_mask (dense (B, Tq, k, n_keys) hit tensor), kept as the reference."""
+    t = torch.arange(T)[:, None]
+    s = torch.arange(T)[None, :]
+    causal = s <= t
+    window = causal & ((s < CFG.sinks) | (s > t - CFG.local))
+    closed = (t + 1) // G
+    used = focus_idx >= 0
+    hit = (focus_idx[..., None] == (s // G)[:, None]) & used[..., None]
+    chosen = hit.any(2)
+    m = modes[..., None]
+    is_focus, is_global = m == FOCUS, m == GLOBAL
+    tokens = torch.where(m == FULL, causal, torch.where(is_focus | is_global, window | (is_focus & chosen), s == t))
+    bias = torch.where(is_focus & chosen & ~window, (hit * focus_logp[..., None]).sum(2), 0.0)
+    summaries = is_global & (torch.arange(T // G)[None, :] < closed)
+    allowed = torch.cat((tokens, summaries), dim=-1)
+    bias = torch.cat((bias, bias.new_zeros(*bias.shape[:2], T // G)), dim=-1)
+    mask = torch.where(allowed, bias, torch.finfo(torch.float32).min)[:, None]
+    return mask, torch.where(modes == LOCAL, 0, allowed.sum(-1))
+
+
+def test_mask_matches_dense_reference():
+    B, T = 3, 75
+    modes, focus_idx, focus_logp = random_plan(B, T, seed=7)
+    focus_logp = focus_logp.masked_fill(focus_idx < 0, 0.0).requires_grad_()
+    mask, count = parallel_mask(T, modes, focus_idx, focus_logp)
+    ref_mask, ref_count = _old_mask(T, modes, focus_idx, focus_logp.detach())
+    assert torch.equal(count, ref_count)
+    assert torch.allclose(mask, ref_mask)
+    mask.clamp(min=-10).sum().backward()  # the LM loss trains p_seg through this bias
+    assert focus_logp.grad is not None and focus_logp.grad.abs().sum() > 0

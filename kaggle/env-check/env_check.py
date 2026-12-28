@@ -15,7 +15,7 @@ print("capability", torch.cuda.get_device_capability(0))
 
 # --no-deps keeps Kaggle's torch; fla-core holds the kernels, flash-linear-attention the layers.
 r = subprocess.run(
-    [sys.executable, "-m", "pip", "install", "-q", "--no-deps", "flash-linear-attention", "fla-core", "einops"],
+    [sys.executable, "-m", "pip", "install", "-q", "--no-deps", "flash-linear-attention==0.6.2", "fla-core==0.6.2", "einops"],
     capture_output=True, text=True,
 )
 print("pip rc", r.returncode, r.stderr[-300:])

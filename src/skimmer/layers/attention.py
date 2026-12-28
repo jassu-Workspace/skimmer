@@ -54,12 +54,17 @@ def build_planned_mask(
     used = focus_idx >= 0
     if (used & (focus_idx >= closed[None])).any():
         raise ValueError("FOCUS may only read closed segments")
-    hit = (focus_idx[..., None] == (s // cfg.segment)[:, None]) & used[..., None]  # (B, Tq, k, n_keys)
-    chosen = hit.any(2)
+    # Per-segment tables (B, Tq, n_key_segments + 1), gathered by each key's segment; the last slot takes padding.
+    n_kseg = -(-n_keys // cfg.segment)
+    slot = torch.where(used, focus_idx, n_kseg)
+    logp_tab = focus_logp.new_zeros(*slot.shape[:2], n_kseg + 1).scatter_add(2, slot, focus_logp.masked_fill(~used, 0.0))
+    hits_tab = slot.new_zeros(*slot.shape[:2], n_kseg + 1).scatter_add(2, slot, used.long())
+    key_seg = s[0] // cfg.segment
+    chosen = hits_tab.index_select(2, key_seg) > 0  # (B, Tq, n_keys)
     m = modes[..., None]
     is_focus, is_global = m == FOCUS, m == GLOBAL
     tokens = torch.where(m == FULL, causal, torch.where(is_focus | is_global, window | (is_focus & chosen), s == t))
-    bias = torch.where(is_focus & chosen & ~window, (hit * focus_logp[..., None]).sum(2), 0.0)
+    bias = torch.where(is_focus & chosen & ~window, logp_tab.index_select(2, key_seg), 0.0)
     summaries = is_global & (torch.arange(n_seg, device=q_pos.device)[None, :] < closed)
     allowed = torch.cat((tokens, summaries), dim=-1)
     bias = torch.cat((bias, bias.new_zeros(*bias.shape[:2], n_seg)), dim=-1)
@@ -116,24 +121,17 @@ class Attention(nn.Module):
         self,
         x_t: Tensor,
         cache: KVCache,
-        kv_index: Tensor | None = None,
-        bias: Tensor | None = None,
         attn_mask: Tensor | None = None,
         local_rows: Tensor | None = None,
         skip: bool = False,
     ) -> Tensor:
         """Decode one token. The new K/V always enter the cache. skip=True (every row LOCAL) runs no attention.
-        kv_index (B, n) gathers cache positions, with bias (B, n) on their scores; or attn_mask (B, 1, 1, L [+ S])
-        is a planned mask from build_planned_mask over the cache (and its segment summaries)."""
+        attn_mask (B, 1, 1, L [+ S]) is a planned mask from build_planned_mask over the cache (and its summaries)."""
         q, k_t, v_t = self._qkv(x_t, torch.tensor([cache.length], device=x_t.device))
         cache.append(k_t, v_t)
         if skip:
             return x_t.new_zeros(x_t.shape)
         k, v = cache.k[:, :, : cache.length], cache.v[:, :, : cache.length]
-        if kv_index is not None:
-            idx = kv_index[:, None, :, None].expand(-1, self.hkv, -1, self.d)
-            k, v = k.gather(2, idx), v.gather(2, idx)
-            attn_mask = None if bias is None else bias[:, None, None, :].to(q.dtype)
         k, v = self._with_summaries(k, v, attn_mask)
         y = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, enable_gqa=self.hkv != self.h)
         return self._zero_local(self._out(y), None if local_rows is None else local_rows[:, None])
