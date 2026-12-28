@@ -1,4 +1,6 @@
-"""Stage A pretraining loop: fp16 + GradScaler on GPU, DDP under torchrun, JSONL logs, timed checkpoints with resume.
+"""Training loop for Stages A, B and C (spec §6.2): fp16 + GradScaler on GPU, DDP under torchrun, JSONL logs,
+timed checkpoints with resume. Stage A pretrains with mixed forced modes; B trains only the planner on a frozen
+backbone (--init a Stage A ckpt.pt); C fine-tunes everything on the planner's own plans (--init a Stage B ckpt.pt).
 
 One GPU or CPU:  python -m skimmer.train --size S --arch L4 --data DIR --out DIR
 Two T4s:         torchrun --nproc_per_node 2 -m skimmer.train ...
@@ -25,6 +27,7 @@ from torch.nn.parallel import DistributedDataParallel
 from skimmer.config import FULL, preset
 from skimmer.model import SkimmerLM
 from skimmer.planner import sample_stage_a_modes
+from skimmer.stage_b import stage_b_loss
 
 # Arguments that only control how the run is driven; any other difference means a different run.
 RUN_CONTROL = {"data", "out", "max_minutes", "ckpt_minutes", "log_every", "eval_every", "eval_batches", "device"}
@@ -51,6 +54,9 @@ def parse(argv=None) -> argparse.Namespace:
     p.add_argument("--eval_every", type=int, default=500)
     p.add_argument("--eval_batches", type=int, default=20)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--stage", choices=["A", "B", "C"], default="A")
+    p.add_argument("--init", help="Stages B and C: the previous stage's ckpt.pt (model weights only)")
+    p.add_argument("--lam", type=float, default=0.0, help="Stage B: cost penalty on the NLL scale")
     return p.parse_args(argv)
 
 
@@ -118,8 +124,24 @@ def main(argv=None) -> None:
     total = args.tokens // (world * args.micro_batch * args.accum * args.seq)
     warmup = max(1, int(args.warmup_frac * total))
 
+    out.mkdir(parents=True, exist_ok=True)
+    ckpt_path, step = out / "ckpt.pt", 0
     torch.manual_seed(args.seed)
     raw = SkimmerLM(cfg).to(device)
+    if args.stage != "A":
+        if not args.init:
+            raise SystemExit(f"--stage {args.stage} needs --init: the previous stage's ckpt.pt")
+        if raw.planner is None:
+            raise SystemExit(f"--stage {args.stage} needs the planner (L4), not {args.arch}")
+        if not ckpt_path.exists():  # a resumed run continues from its own checkpoint instead
+            ck = torch.load(args.init, map_location=device, weights_only=True)
+            got = (ck["run_args"]["size"], ck["run_args"]["arch"])
+            if got != (args.size, args.arch):
+                raise SystemExit(f"--init {args.init} is {got}, this run is {(args.size, args.arch)}")
+            raw.load_state_dict(ck["model"])
+        if args.stage == "B":
+            for name, p in raw.named_parameters():
+                p.requires_grad_(name.startswith("planner."))
     model = DistributedDataParallel(raw, find_unused_parameters=True) if ddp else raw  # Stage A leaves heads unused
     params = [p for p in raw.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(
@@ -130,8 +152,6 @@ def main(argv=None) -> None:
     scaler = torch.amp.GradScaler(device.type, enabled=fp16)
     autocast = torch.autocast(device.type, dtype=torch.float16, enabled=fp16)
 
-    out.mkdir(parents=True, exist_ok=True)
-    ckpt_path, step = out / "ckpt.pt", 0
     run_args = {k: v for k, v in vars(args).items() if k not in RUN_CONTROL}
     if ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location=device, weights_only=True)
@@ -156,19 +176,31 @@ def main(argv=None) -> None:
             torch.save(ck, out / "ckpt.tmp")
             os.replace(out / "ckpt.tmp", ckpt_path)  # never leave a half-written checkpoint
 
+    planned = raw.planner is not None and args.stage != "A"
+
     @torch.no_grad()
-    def evaluate() -> float:
+    def evaluate() -> dict:
         raw.eval()
-        T, losses = args.seq, []
+        T, losses, plan_losses, kv = args.seq, [], [], 0
+        hist = torch.zeros(4, dtype=torch.long, device=device)
         for i in range(args.eval_batches):
             rows = [val[(i * args.micro_batch + j) * T :][: T + 1] for j in range(args.micro_batch)]
             xy = torch.from_numpy(np.stack(rows).astype(np.int64)).to(device)
             kw = {"modes": torch.full((xy.shape[0], T), FULL, device=device)} if raw.planner is not None else {}
             with autocast:
                 logits = raw(xy[:, :-1], **kw).logits
-            losses.append(F.cross_entropy(logits.float().flatten(0, 1), xy[:, 1:].flatten()).item())
+                losses.append(F.cross_entropy(logits.float().flatten(0, 1), xy[:, 1:].flatten()).item())
+                if planned:  # the planner's own plan: quality, mode use and KV reads
+                    res = raw(xy[:, :-1])
+                    plan_losses.append(F.cross_entropy(res.logits.float().flatten(0, 1), xy[:, 1:].flatten()).item())
+                    hist += res.stats["mode_hist"]
+                    kv += res.stats["kv_count"].sum().item()
         raw.train()
-        return sum(losses) / len(losses)
+        rec = {"val_loss": sum(losses) / len(losses)}
+        if planned:
+            full_reads = args.eval_batches * args.micro_batch * T * (T + 1) / 2
+            rec.update(val_loss_plan=sum(plan_losses) / len(plan_losses), mode_hist=hist.tolist(), kv_frac=kv / full_reads)
+        return rec
 
     log({"event": "start", "step": step, "total_steps": total, "seed": args.seed, "git": git_hash(),
          "torch": torch.__version__, "world": world, "config": vars(args), "model": asdict(cfg)})
@@ -184,14 +216,20 @@ def main(argv=None) -> None:
         for micro in range(args.accum):
             xy = mixed_batch(train, synth, args.synth_frac, args.micro_batch, args.seq, gen).to(device, non_blocking=True)
             kw = {}
-            if raw.planner is not None:
+            if raw.planner is not None and args.stage == "A":
                 modes = sample_stage_a_modes(args.micro_batch, args.seq, cfg, step / total, gen)
                 kw = {"modes": modes.to(device), "explore": True}
             sync = model.no_sync() if ddp and micro < args.accum - 1 else nullcontext()
             with sync, autocast:
-                res = model(xy[:, :-1], **kw)
-                ce = F.cross_entropy(res.logits.float().flatten(0, 1), xy[:, 1:].flatten())
-                loss = (ce + res.aux_loss) / args.accum
+                if args.stage == "B":
+                    loss, st = stage_b_loss(model, xy[:, :-1], xy[:, 1:], args.lam)
+                    ce, hist = st["ce_focus"], st["best_hist"]
+                    loss = loss / args.accum
+                else:  # A: forced modes; C: the planner's own plan
+                    res = model(xy[:, :-1], **kw)
+                    ce = F.cross_entropy(res.logits.float().flatten(0, 1), xy[:, 1:].flatten())
+                    loss = (ce + res.aux_loss) / args.accum
+                    hist = res.stats.get("mode_hist")
             scaler.scale(loss).backward()
             ce_sum += ce.item()
         scaler.unscale_(opt)
@@ -205,11 +243,11 @@ def main(argv=None) -> None:
             rec = {"event": "step", "step": step, "loss": ce_sum / args.accum, "lr": opt.param_groups[0]["lr"],
                    "grad_norm": grad_norm,
                    "tok_per_s": world * args.micro_batch * args.accum * args.seq / (time.time() - t0)}
-            if "mode_hist" in res.stats:
-                rec["mode_hist"] = res.stats["mode_hist"].tolist()
+            if hist is not None:
+                rec["best_hist" if args.stage == "B" else "mode_hist"] = hist.tolist()
             log(rec)
         if rank == 0 and (step % args.eval_every == 0 or step == total):
-            log({"event": "eval", "step": step, "val_loss": evaluate()})
+            log({"event": "eval", "step": step, **evaluate()})
         now = time.time()
         out_of_time = now - t_start >= args.max_minutes * 60
         if ddp:  # rank 0's clock decides, or one rank stops while the other waits in all-reduce forever
