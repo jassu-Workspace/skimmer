@@ -91,3 +91,21 @@ def test_same_data_across_processes():
         for h in ("1", "2", "3")
     }
     assert len(outs) == 1
+
+
+def test_biographies_at_full_scale():
+    """The make_synth default (5000 people) is more than the 4900 distinct 4-letter first names."""
+    bio = biographies(5000, 0)
+    names = {q.prompt.rsplit(" ", 3)[0] for q in bio.seen + bio.heldout if q.prompt.endswith("was born in")}
+    assert len(names) == 5000
+
+
+def test_names_rejects_impossible_counts():
+    import random
+
+    import pytest
+
+    from skimmer.synthetic import _names
+
+    with pytest.raises(ValueError):
+        _names(random.Random(0), 4901, 4)

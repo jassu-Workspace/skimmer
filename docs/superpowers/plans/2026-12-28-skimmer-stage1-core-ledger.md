@@ -67,3 +67,4 @@ Final: security follow-ups — fla pinned to 0.6.2 in env_check.py; CI permissio
 - Task 10: complete (578818d). Ruling: `forward` returns its plan in `stats["plan"]`; bench decodes with it. Prefill is n step calls (shortcut, slow at 32K). On CPU, L4 reads 6.4× fewer KV bytes but decodes slower (dense masked SDPA); the speed gain needs the Phase 2 sparse path.
 - Final review: self-review (no subagent: `/super` not typed). Fixed: make_synth writes meta.json atomically.
 - Open for Phase 2: Kaggle input datasets are read-only, so the synth shard needs its own dataset (or a dataset version) and the training notebook must see both in one dir (symlinks).
+- Fix (after merge): biographies(5000) hung — only 4900 distinct 4-letter first names; now distinct 6-letter last names, first names from a pool; _names raises when asked for more than exist. make_synth 5M tokens in 2.8 s locally (300M ≈ 3–6 min).

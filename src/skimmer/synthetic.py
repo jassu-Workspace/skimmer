@@ -65,6 +65,8 @@ def niah(n: int, length_words: int, n_keys: int, seed: int) -> list[Example]:
 
 def _names(rng: random.Random, n: int, length: int) -> list[str]:
     """n distinct lowercase consonant-vowel words of `length` letters."""
+    if n > 70 ** (length // 2):  # 14 consonants x 5 vowels per syllable
+        raise ValueError(f"only {70 ** (length // 2)} distinct {length}-letter names exist, asked for {n}")
     seen: set[str] = set()
     while len(seen) < n:
         seen.add("".join(rng.choice("bdfgklmnprstvz") + rng.choice("aeiou") for _ in range(length // 2)))
@@ -139,7 +141,9 @@ def biographies(n_people: int, seed: int, heldout_frac: float = 0.2) -> Biograph
     """Synthetic people with 6 attributes each. The first (1 - heldout_frac) get a training paragraph; questions
     cover both groups. Names are a 4-letter first and a 6-letter last name, so no name is part of another."""
     rng = random.Random(seed)
-    firsts, lasts = _names(rng, n_people, 4), _names(rng, n_people, 6)
+    lasts = _names(rng, n_people, 6)  # distinct last names make every full name distinct
+    pool = _names(rng, 200, 4)
+    firsts = [rng.choice(pool) for _ in lasts]
     names = [f"{f.capitalize()} {s.capitalize()}" for f, s in zip(firsts, lasts)]
     n_seen = n_people - max(1, round(heldout_frac * n_people))
     train, seen, held = [], [], []
