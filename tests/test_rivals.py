@@ -106,3 +106,47 @@ def test_b4_window_rows_read_sinks_and_local():
     window = torch.tensor([window_count(i) for i in range(60)])
     assert ((kv == window) | (kv == t + 1)).all()  # window-only, or FULL
     assert (((kv == t + 1) & (t >= BASE.sinks + BASE.local)).sum(1) >= 5).all()  # 15 FULL rows, most past the window
+
+
+def _attention_target(q, k, rows):
+    """Full causal attention mass per closed segment, heads averaged, by an explicit loop."""
+    B, D = q.shape[0], q.shape[-1]
+    out = []
+    for r in rows.tolist():
+        s = torch.einsum("bhd,bhtd->bht", q[:, :, r], k[:, :, : r + 1]) / D**0.5
+        a = s.softmax(-1).mean(1)  # (B, r+1)
+        n = (r + 1) // G
+        mass = a[:, : n * G].reshape(B, n, G).sum(-1)
+        out.append(mass / mass.sum(-1, keepdim=True))
+    return out
+
+
+def test_kl_zero_when_scores_match_target():
+    from skimmer.planner import kl_segment_loss
+
+    torch.manual_seed(0)
+    B, H, T, D = 2, 2, 70, 8
+    q, k = torch.randn(B, H, T, D), torch.randn(B, H, T, D)
+    rows = torch.tensor([G - 1, 40, 69])
+    lp = torch.full((B, T, T // G), torch.finfo(torch.float32).min)
+    for r, tgt in zip(rows.tolist(), _attention_target(q, k, rows)):
+        lp[:, r, : tgt.shape[1]] = tgt.log()
+    assert kl_segment_loss(q, k, lp, G, rows).abs() < 1e-5
+    lp[:, 40, 0] -= 1.0  # any other scores give a positive KL
+    assert kl_segment_loss(q, k, lp, G, rows) > 1e-3
+
+
+def test_kl_ablation_bias_off_keys_still_learn():
+    m = model_for("skimmer", seg_kl=True, hold=8).train()  # rows 15, 23, ... with up to 4 closed segments
+    idx = torch.randint(0, 256, (2, 70))
+    base = model_for("skimmer", hold=8).train()
+    base.load_state_dict(m.state_dict())
+    out = m(idx, modes=torch.full((2, 70), FOCUS))
+    assert out.aux_loss > base(idx, modes=torch.full((2, 70), FOCUS)).aux_loss  # the KL term is added
+    out.aux_loss.backward()
+    assert m.planner.mlp[-1].weight.grad.abs().sum() > 0  # KL reaches the planner query
+    m.zero_grad()
+    ce = torch.nn.functional.cross_entropy(m(idx, modes=torch.full((2, 70), FOCUS)).logits.flatten(0, 1), idx.flatten())
+    ce.backward()
+    g = m.planner.mlp[-1].weight.grad  # bias off: the LM loss has no path to the segment query
+    assert g is None or g[4 : 4 + m.planner.q_dim].abs().sum() == 0

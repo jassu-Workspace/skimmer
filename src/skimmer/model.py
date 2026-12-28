@@ -12,7 +12,7 @@ from skimmer.layers.basic import RMSNorm, SwiGLU
 from skimmer.layers.gdn import GatedDeltaNet
 from skimmer.layers.moe import SkipMoE
 from skimmer.layers.pkm import ProductKeyMemory
-from skimmer.planner import Plan, PlannerOut, ScopePlanner, hold_plan, segment_logp
+from skimmer.planner import Plan, PlannerOut, ScopePlanner, hold_plan, kl_segment_loss, segment_logp
 from skimmer.rivals import make_plan as make_rival_plan
 
 
@@ -121,12 +121,13 @@ class SkimmerLM(nn.Module):
                 x = run_block(blk, x, p)
         return x
 
-    def _first_attention(self, x: Tensor, emb: Tensor, p: int, blk: "Block") -> tuple[PlannerOut, Tensor]:
-        """Planner outputs from h_pre = x, and the first attention layer's segment summary keys (B, S, Hkv*D)."""
+    def _first_attention(self, x: Tensor, emb: Tensor, p: int, blk: "Block") -> tuple[PlannerOut, Tensor, Tensor, Tensor]:
+        """Planner outputs from h_pre = x; log p_seg against the first attention layer's segment summary keys;
+        and that layer's q, k (used by the KL ablation)."""
         out = self.planner(x, emb)
-        _, k, v = blk.mixer._qkv(blk.norms1[p](x), torch.arange(x.shape[1], device=x.device))
+        q, k, v = blk.mixer._qkv(blk.norms1[p](x), torch.arange(x.shape[1], device=x.device))
         sk, _ = blk.mixer.seg_index(k, v)
-        return out, sk.permute(0, 2, 1, 3).flatten(2)
+        return out, segment_logp(out.query, sk.permute(0, 2, 1, 3).flatten(2), self.cfg.segment), q, k
 
     def planner_out(self, idx: Tensor) -> PlannerOut:
         """Planner outputs for idx. They depend only on layers before the first attention layer."""
@@ -137,8 +138,7 @@ class SkimmerLM(nn.Module):
             x, _ = blk(x, 0)
         raise ValueError("model has no attention layer")
 
-    def _make_plan(self, out: PlannerOut, seg_keys: Tensor, modes: Tensor | None, explore: bool) -> Plan:
-        logp = segment_logp(out.query, seg_keys, self.cfg.segment)
+    def _make_plan(self, out: PlannerOut, logp: Tensor, modes: Tensor | None, explore: bool) -> Plan:
         if modes is not None:  # Stage A: forced modes; segments still come from the planner query
             return hold_plan(modes, logp, self.cfg, explore=explore)
         if self.cfg.planner != "skimmer":
@@ -158,8 +158,12 @@ class SkimmerLM(nn.Module):
             nonlocal plan
             if self.planner is not None and blk.kind != "gdn" and not attn:
                 if plan is None:
-                    out, seg_keys = self._first_attention(x, emb, p, blk)
-                    plan = self._make_plan(out, seg_keys, modes, explore)
+                    out, logp, q, k = self._first_attention(x, emb, p, blk)
+                    plan = self._make_plan(out, logp, modes, explore)
+                    if self.cfg.seg_kl:  # ablation: bias off, so only the KL trains the segment scores
+                        plan = Plan(plan.modes, plan.focus_idx, torch.zeros_like(plan.focus_logp))
+                        rows = torch.arange(self.cfg.segment - 1, T, self.cfg.hold, device=idx.device)
+                        aux_total.append(kl_segment_loss(q, k, logp, self.cfg.segment, rows))
                 mask, kv_count = build_planned_mask(
                     torch.arange(T, device=idx.device), T, plan.modes, plan.focus_idx, plan.focus_logp,
                     T // self.cfg.segment, self.cfg, x.dtype,
