@@ -1,0 +1,10 @@
+Metadata-Version: 2.4
+Name: skimmer
+Version: 0.0.1
+Summary: Skimmer: a hybrid LM with a trained Scope Planner (research code)
+Requires-Python: >=3.11
+Requires-Dist: torch>=2.6
+Provides-Extra: test
+Requires-Dist: pytest>=9; extra == "test"
+Requires-Dist: ruff==0.17.8; extra == "test"
+Requires-Dist: numpy; extra == "test"

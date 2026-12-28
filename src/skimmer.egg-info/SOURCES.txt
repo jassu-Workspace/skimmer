@@ -1,0 +1,11 @@
+README.md
+pyproject.toml
+src/skimmer/__init__.py
+src/skimmer/config.py
+src/skimmer.egg-info/PKG-INFO
+src/skimmer.egg-info/SOURCES.txt
+src/skimmer.egg-info/dependency_links.txt
+src/skimmer.egg-info/requires.txt
+src/skimmer.egg-info/top_level.txt
+tests/test_config.py
+tests/test_smoke.py

@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["torch>=2.6"]
 
 [project.optional-dependencies]
-test = ["pytest>=9", "ruff>=0.6", "numpy"]
+test = ["pytest>=9", "ruff==0.17.8", "numpy"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -22,3 +22,6 @@ testpaths = ["tests"]
 line-length = 120
 target-version = "py311"
 src = ["src", "tests"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["skimmer"]
