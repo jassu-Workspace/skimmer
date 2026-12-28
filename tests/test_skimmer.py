@@ -144,5 +144,7 @@ def test_online_decode_equals_parallel():
     for t in range(T):
         logits, state = model.step(idx[:, t], state)
         assert torch.equal(state.mode, plan.modes[:, t]), t
+        assert torch.equal(state.focus_idx, plan.focus_idx[:, t]), t
         steps.append(logits)
-    assert torch.allclose(torch.stack(steps, dim=1), out.logits, atol=1e-4)
+    diff = (torch.stack(steps, dim=1) - out.logits).abs().amax((0, 2))  # per position, so a CI failure says where
+    assert diff.max() < 1e-4, (diff.max().item(), int(diff.argmax()))

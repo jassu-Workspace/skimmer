@@ -99,6 +99,7 @@ Two plans: [2a GPU port and fast decode](2026-12-28-skimmer-2a-gpu-port-and-deco
    - CUDA graphs move to Phase 6 prep, for L0 and L4 alike, so the comparison stays fair (2a ruling).
    - Each fix is TDD: outputs match the current code within tolerance. The per-part profile is re-run after each fix and logged.
    - **Done when:** no per-expert syncs, at most one host sync per decode step, and per-part times logged before and after.
+   - **Done on CPU 2026-12-28 (branch `skimmer-2a`):** 0 `nonzero` ops (was 48), 817 ops per L4 token (was 962), one `.tolist()` per step. TINY, 1 thread, len 2000, seed 0: L4 3.50–3.63 ms (was 4.96), L0 1.44–1.46 ms (was 1.86). GPU numbers come from `kaggle/phase2-gpu`.
 
 **Gate (go/no-go):**
 - no mode is above 90% of steps;

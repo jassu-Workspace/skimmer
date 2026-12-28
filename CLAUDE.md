@@ -40,10 +40,10 @@ Mark a step Done when it finishes. The details for each phase are in the master 
 4. Phase 1 XS smoke check — Kaggle CPU — Done (PASS)
 5. Phase 0 data prep (tokenizer + 3B tokens) — Kaggle CPU — Running
 6. Phase 0 save data as dataset `skimmer-fineweb-16k` — Web (author) — Next
-7. Phase 2a code (tasks 1–8) — Laptop CPU — Next, needs the author's plan approval (can run during steps 5–6)
+7. Phase 2a code (tasks 1–8) — Laptop CPU — Done (branch `skimmer-2a`, CI PASS)
 8. Phase 0 synthetic-mix notebook build — Laptop CPU — Next
 9. Phase 0 synthetic-mix run (~5 min), save as dataset — Kaggle CPU (author)
-10. Phase 2a GPU check — Kaggle GPU (author)
+10. Phase 2a GPU check — Kaggle GPU (author) — Next (`kaggle/phase2-gpu/gpu_check.ipynb`)
 11. Phase 2b planner training build (Stage B/C) — Laptop CPU
 12. Phase 2b XS planner run and go/no-go gate — Kaggle GPU (author)
 13. Phase 3 ladder: LR sweep, then L0–L3 × 3 seeds — Kaggle GPU (author); Claude reads the logs on Laptop CPU

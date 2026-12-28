@@ -34,15 +34,12 @@
 - [ ] Hugging Face and OpenReview accounts (author)
 
 ## Next (in order)
-1. **Author:** run `kaggle/data-prep/data_prep.ipynb` on Kaggle (CPU), then Output → New Dataset `skimmer-fineweb-16k`.
+1. **Author:** data prep is running (2.40B train tokens at 3504 s). When it prints `DATA PREP DONE`: Output → New Dataset `skimmer-fineweb-16k`.
 2. **Next build:** a Kaggle step that runs `tools/make_synth.py` on the data and publishes the synth shard (input datasets are read-only).
-3. **Phase 2a plan written, waiting for approval** ([plan](superpowers/plans/2026-12-28-skimmer-2a-gpu-port-and-decode.md)): fla in GDN, autocast mask, fast decode, online planning, GPU check notebook. 2b (planner training + gate) comes after.
-4. **Phase 2 checklist**, carried from the T4 check:
-   - prove the fla kernels are correct against our own reference;
-   - retest the earlier illegal-memory-access case (B=2, T=512, final state, no launch blocking);
-   - keep the GDN gate g in fp32;
-   - save the Triton cache across sessions;
-   - measure the fla chunk speed; decode speed fixes (Phase 2 item 5; L4 is 3x slower today); speed-only 0.5B test in Phase 6.
+3. **Phase 2a code done** on branch `skimmer-2a` ([plan](superpowers/plans/2026-12-28-skimmer-2a-gpu-port-and-decode.md)), 169 tests, CI PASS: autocast fixes (mask, MoE, PKM), fla in GDN (g in fp32), sync-free MoE step, gathered planned decode, online planning, `tools/profile_step.py`. **Author next:** run `kaggle/phase2-gpu/gpu_check.ipynb` (T4 x2). Then the 2b plan (planner training + gate), sized from its throughput lines.
+4. **Phase 2 GPU checklist:**
+   - all in `gpu_check.py`: fla vs our reference, the illegal-memory retest, L4 fp16 step, throughput L0–L4, decode profile, DDP; Triton cache in `/kaggle/working`.
+   - CPU decode after the fixes: L4 3.5 ms vs L0 1.45 ms (was 4.96 vs 1.86). Speed-only 0.5B test in Phase 6.
 
 ## Open decisions (author)
 - Approved 2026-12-28: the Phase 1a plan, and the planner-input change (h_pre + E(x_t), first attention layer's segment index). The spec is updated.
