@@ -11,6 +11,7 @@ Held-out people (skimmer.synthetic.biographies with BIO_SEED) never appear here.
 
 import argparse
 import json
+import os
 import random
 from pathlib import Path
 
@@ -62,7 +63,9 @@ def main(argv=None) -> None:
     meta["synth_shards"] = [out.name]
     meta["synth"] = {"tokens": sum(counts), "tokens_by_kind": dict(zip(("niah", "var_track", "bios", "arith"), counts)),
                      "seed": args.seed, "n_people": args.n_people, "bio_seed": BIO_SEED, "eval_seed_from": EVAL_SEED}
-    meta_path.write_text(json.dumps(meta, indent=2))
+    tmp = meta_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(meta, indent=2))
+    os.replace(tmp, meta_path)  # meta.json indexes the whole dataset: never leave it half-written
     print("SYNTH DONE", meta["synth"])
 
 

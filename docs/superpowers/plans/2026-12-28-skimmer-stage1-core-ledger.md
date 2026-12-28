@@ -56,3 +56,14 @@ Final: security follow-ups — fla pinned to 0.6.2 in env_check.py; CI permissio
 1c: Final: fixed hold_plan crash when T < segment (zero segments) — test_hold_plan_shorter_than_one_segment RED→GREEN.
 1c: Final: fixed DDP hang risk — out_of_time comes from rank 0 by broadcast; checked with torchrun 2×CPU gloo (stop, resume, done).
 1c: Phase 2 checks: the fp16 autocast mask dtype (build_planned_mask gets x.dtype = fp32 residual while SDPA sees fp16 q), DDP on 2×T4 with nccl, and the fla kernel wiring.
+
+## 1b rivals + 1c eval build (2026-12-28 night, plan: 2026-12-28-skimmer-1b-rivals-and-eval.md)
+- Task 1–4: complete (b32bce1). Rivals live in `rivals.make_plan`, chosen by `ModelConfig.planner`; forced Stage A modes still win, so Stage A weights are shared (spec §7).
+- Task 5: complete (975719d). Ruling: KL rows are every `hold` tokens from the first closed segment — memory O(T/hold · T) — cost if wrong: a noisier KL target; change the stride.
+- Task 6: complete (e1b658b). Ruling: `_names` sorts the set before the seeded shuffle — set order follows PYTHONHASHSEED, so data differed per process (test_same_data_across_processes RED→GREEN).
+- Task 7: complete (84e44b0). Ruling: `loglikelihood` folded into the adapter (`pack` + `answer_logprobs`); `tok` is any `str -> ids` function, so the core needs no tokenizer dependency.
+- Task 8: complete (8827493). lm-eval 0.4.13 (latest on PyPI, checked). Ruling: `answer_logprobs` feeds `ids[:, :-1]` (same scores for a causal model; a harness window of max_len+1 tokens feeds max_len). Real `simple_evaluate` on 4 ARC-Easy items ran end to end. CI skips these tests (eval extra not installed there).
+- Task 9: complete (a9415aa). Ruling: mix = recall (NIAH, var tracking), facts (seen biographies), arithmetic, balanced by tokens (spec line 358); state tracking stays out of training as a clean generalization test. `--synth_frac` default 0.1. Train seeds < EVAL_SEED = 1e9; eval must use seeds ≥ 1e9.
+- Task 10: complete (578818d). Ruling: `forward` returns its plan in `stats["plan"]`; bench decodes with it. Prefill is n step calls (shortcut, slow at 32K). On CPU, L4 reads 6.4× fewer KV bytes but decodes slower (dense masked SDPA); the speed gain needs the Phase 2 sparse path.
+- Final review: self-review (no subagent: `/super` not typed). Fixed: make_synth writes meta.json atomically.
+- Open for Phase 2: Kaggle input datasets are read-only, so the synth shard needs its own dataset (or a dataset version) and the training notebook must see both in one dir (symlinks).
