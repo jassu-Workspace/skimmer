@@ -82,7 +82,7 @@ A detailed TDD build plan, written with the writing-plans skill, comes before an
 
 ## Phase 2: GPU port and go/no-go (week 3–4, about 5 Kaggle GPU hours)
 
-Two plans: [2a GPU port and fast decode](2026-12-28-skimmer-2a-gpu-port-and-decode.md) (items 1, 2, 5), waiting for approval; 2b planner training (Stage B/C) and the gate (items 3, 4), written after 2a lands.
+Two plans: [2a GPU port and fast decode](2026-12-28-skimmer-2a-gpu-port-and-decode.md) (items 1, 2, 5), code done; [2b planner training (Stage B/C) and the gate](2026-12-28-skimmer-2b-planner-training-and-gate.md) (items 3, 4), waiting for approval.
 
 1. Kernel check on the T4. Partly done on 2026-12-28:
    - fla chunk fwd/bwd PASS;
