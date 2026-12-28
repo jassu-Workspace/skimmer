@@ -90,6 +90,13 @@ A detailed TDD build plan, written with the writing-plans skill, comes before an
 2. Measure throughput and memory for L0–L4 at S. **Re-estimate the whole schedule from these real numbers.**
 3. Fix the token budget per S run: about 0.8–1B tokens, roughly 20–25 tokens per parameter, the same for every model.
 4. Train XS with the planner.
+5. Decode speed fixes, from the 2026-12-28 profile (README figures). TINY, CPU, 1 thread: L4 4.96 ms/token against L0 1.86 ms at a 2000-token context. GDN takes ~50%, Skip-MoE ~19%. One token runs 962 ops, 48 of them `nonzero` host syncs.
+   - Skip-MoE: run only the chosen experts, with no host sync per expert (stacked expert weights, gathered by slot id). Same outputs as now.
+   - GDN step: one fused projection for q/k/v/g/a/b and one depthwise conv for q/k/v. On the GPU, fla's fused recurrent kernel, gate in fp32.
+   - Planned attention in `step`: gather only the allowed keys (sinks, local window, focus segments, summaries) instead of a full-length mask. Move the `.any()`/`.all()` checks out of the decode path.
+   - Then capture the whole `step` as a CUDA graph (`torch.compile`, mode `reduce-overhead`).
+   - Each fix is TDD: outputs match the current code within tolerance. The per-part profile is re-run after each fix and logged.
+   - **Done when:** zero host syncs per decode step, and the per-part times are logged before and after each fix.
 
 **Gate (go/no-go):**
 - no mode is above 90% of steps;
@@ -133,7 +140,9 @@ A detailed TDD build plan, written with the writing-plans skill, comes before an
    - decode tok/s and peak VRAM at 4K/16K/32K;
    - batched throughput;
    - in bf16 with FA2.
-4. Plan about 15–20 h. Stop at $5. Download every log, then destroy the instance.
+4. Speed only at 0.5B: untrained L0 and L4 at a new `M500` size preset (L0 laid out like Qwen2.5-0.5B: 24 layers, d 896, 14 heads, 2 KV heads, d_ff 4864, about 494M parameters; L4 parameter-matched to it). Decode ms/token at batch 1 and batch 8, at 4K/32K/128K. Speed does not depend on trained weights. Quality is **not** tested at 0.5B, and the paper says so.
+   - The 2026-12-28 bandwidth estimate (3090, 936.2 GB/s): L0 1.11 → 2.78 ms/token from 4K to 128K; L4 about 0.62 ms flat, 1.04 ms if every token reads everything. Ideal kernels, batch 1. The measurement decides.
+5. Plan about 15–20 h. Stop at $5. Download every log, then destroy the instance.
 
 ## Phase 7: analysis and paper (weeks 12–15)
 
@@ -187,6 +196,7 @@ A detailed TDD build plan, written with the writing-plans skill, comes before an
 | Session dies mid-run | 12 h limit | 30-minute checkpoints and automatic resume, tested in Phase 1 |
 | No arXiv endorser | Phase 8 blocked | TMLR on OpenReview needs no endorsement. Keep searching. |
 | Skimmer loses | Paper exit fails | Publish the honest negative result with the ablations |
+| Skimmer decodes slower than L0 on the GPU | Phase 6 numbers | Report it. Most of the short-context gain comes from MoE's fewer active parameters, so claim speed only where quality holds at 40M. |
 
 ## This week (next actions)
 
