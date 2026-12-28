@@ -50,8 +50,8 @@ Progress:
 
 The Phase 1a plan is written and waits for the author's approval. Phase 1 is split into three plans:
 - [2026-12-28-skimmer-stage1-core.md](2026-12-28-skimmer-stage1-core.md) (1a, core);
-- 1b (baselines and ablations), to be written;
-- 1c (data, training loop, eval), to be written.
+- 1b (baselines and ablations) and the 1c eval harness: [plan](2026-12-28-skimmer-1b-rivals-and-eval.md), built;
+- 1c data prep and training loop: built (see STATUS).
 
 
 A detailed TDD build plan, written with the writing-plans skill, comes before any code. Order:
@@ -82,6 +82,8 @@ A detailed TDD build plan, written with the writing-plans skill, comes before an
 
 ## Phase 2: GPU port and go/no-go (week 3–4, about 5 Kaggle GPU hours)
 
+Two plans: [2a GPU port and fast decode](2026-12-28-skimmer-2a-gpu-port-and-decode.md) (items 1, 2, 5), waiting for approval; 2b planner training (Stage B/C) and the gate (items 3, 4), written after 2a lands.
+
 1. Kernel check on the T4. Partly done on 2026-12-28:
    - fla chunk fwd/bwd PASS;
    - fp16 recurrent is non-finite, so use fp32 for decode;
@@ -92,11 +94,11 @@ A detailed TDD build plan, written with the writing-plans skill, comes before an
 4. Train XS with the planner.
 5. Decode speed fixes, from the 2026-12-28 profile (README figures). TINY, CPU, 1 thread: L4 4.96 ms/token against L0 1.86 ms at a 2000-token context. GDN takes ~50%, Skip-MoE ~19%. One token runs 962 ops, 48 of them `nonzero` host syncs.
    - Skip-MoE: run only the chosen experts, with no host sync per expert (stacked expert weights, gathered by slot id). Same outputs as now.
-   - GDN step: one fused projection for q/k/v/g/a/b and one depthwise conv for q/k/v. On the GPU, fla's fused recurrent kernel, gate in fp32.
+   - GDN step: on the GPU, fla's fused recurrent kernel in fp32. Projection fusion dropped: it breaks fla's weight names (2a ruling).
    - Planned attention in `step`: gather only the allowed keys (sinks, local window, focus segments, summaries) instead of a full-length mask. Move the `.any()`/`.all()` checks out of the decode path.
-   - Then capture the whole `step` as a CUDA graph (`torch.compile`, mode `reduce-overhead`).
+   - CUDA graphs move to Phase 6 prep, for L0 and L4 alike, so the comparison stays fair (2a ruling).
    - Each fix is TDD: outputs match the current code within tolerance. The per-part profile is re-run after each fix and logged.
-   - **Done when:** zero host syncs per decode step, and the per-part times are logged before and after each fix.
+   - **Done when:** no per-expert syncs, at most one host sync per decode step, and per-part times logged before and after.
 
 **Gate (go/no-go):**
 - no mode is above 90% of steps;

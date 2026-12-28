@@ -36,7 +36,7 @@
 ## Next (in order)
 1. **Author:** run `kaggle/data-prep/data_prep.ipynb` on Kaggle (CPU), then Output → New Dataset `skimmer-fineweb-16k`.
 2. **Next build:** a Kaggle step that runs `tools/make_synth.py` on the data and publishes the synth shard (input datasets are read-only).
-3. **Phase 2** GPU port: wire fla kernels into GDN, fix the fp16 autocast mask dtype, DDP on 2×T4 (nccl).
+3. **Phase 2a plan written, waiting for approval** ([plan](superpowers/plans/2026-12-28-skimmer-2a-gpu-port-and-decode.md)): fla in GDN, autocast mask, fast decode, online planning, GPU check notebook. 2b (planner training + gate) comes after.
 4. **Phase 2 checklist**, carried from the T4 check:
    - prove the fla kernels are correct against our own reference;
    - retest the earlier illegal-memory-access case (B=2, T=512, final state, no launch blocking);
