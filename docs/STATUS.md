@@ -1,6 +1,6 @@
 # STATUS — Skimmer research (updated 2026-12-28)
 
-Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Phases 0–8, about 16–18 weeks, ≤ $5. Full plan only (the 3-week pilot was declined).
+**After compaction, read first:** [session handoff](superpowers/plans/2026-12-28-session-handoff.md). Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Phases 0–8, about 16–18 weeks, ≤ $5. Full plan only (the 3-week pilot was declined).
 
 ## Where we are
 - **Phase 0 (setup): about half done.**
