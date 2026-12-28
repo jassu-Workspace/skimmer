@@ -35,6 +35,14 @@ Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Pha
 - [ ] Hugging Face and OpenReview accounts (author)
 
 ## Next (in order)
+Tonight's plan (2026-12-28, 18:50–23:00):
+1. 1a leftovers.
+2. Data-prep Kaggle CPU notebook; the author runs it (Save & Run All, unattended overnight).
+3. 1c training loop.
+4. XS-check notebook.
+5. Merge.
+
+1b and the 1c test harness move to tomorrow; 1b is not needed until Phase 4.
 1. **Claude:** do the Phase 1a leftovers above.
 2. **Claude:** write and build Phase 1b (B1–B4 rivals, ablations) and 1c (data, training loop, eval). Keep both minimal; no over-engineering.
 3. **Author:** run the Kaggle CPU jobs (XS smoke, data prep) in the web UI; say yes to merge.
@@ -47,7 +55,7 @@ Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Pha
 
 ## Open decisions (author)
 - Approved 2026-12-28: the Phase 1a plan, and the planner-input change (h_pre + E(x_t), first attention layer's segment index). The spec is updated.
-- Pending: adding the `tokenizers` dependency for Phase 1c.
+- Approved 2026-12-28 18:50: add the `tokenizers` dependency, and merge `skimmer-stage1-core` into main when all tests pass.
 - Target venue: arXiv preprint plus TMLR (proposed). Check AI-disclosure rules before drafting.
 - Stage-3 budget (~$110): only if Skimmer wins at M.
 
