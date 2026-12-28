@@ -1,0 +1,156 @@
+from dataclasses import replace
+
+import torch
+
+import skimmer.layers.attention as attn_mod
+from skimmer.config import FOCUS, FULL, GLOBAL, LOCAL, preset
+from skimmer.counters import kv_tokens
+from skimmer.layers.attention import Attention, KVCache, build_planned_mask
+from skimmer.planner import closed_segments
+
+CFG = replace(preset("TINY", "L4"), segment=16, local=8, sinks=2, focus_k=2)
+G = CFG.segment
+
+
+def random_plan(B, T, seed=0, modes=None):
+    g = torch.Generator().manual_seed(seed)
+    if modes is None:
+        modes = torch.randint(0, 4, (B, T), generator=g)
+    focus_idx = torch.full((B, T, CFG.focus_k), -1, dtype=torch.long)
+    for b in range(B):
+        for t in range(T):
+            n = closed_segments(t, G)
+            k = min(CFG.focus_k, n)
+            if k and modes[b, t] == FOCUS:
+                focus_idx[b, t, :k] = torch.randperm(n, generator=g)[:k]
+    focus_logp = -torch.rand(B, T, CFG.focus_k, generator=g) * 3
+    return modes, focus_idx, focus_logp
+
+
+def parallel_mask(T, modes, focus_idx, focus_logp, dtype=torch.float32):
+    return build_planned_mask(torch.arange(T), T, modes, focus_idx, focus_logp, T // G, CFG, dtype)
+
+
+def run(attn, x, modes, focus_idx, focus_logp):
+    mask, _ = parallel_mask(x.shape[1], modes, focus_idx, focus_logp, x.dtype)
+    return attn(x, attn_mask=mask, local_rows=modes == LOCAL)
+
+
+def test_counts_match_counters():
+    B, T = 2, 70
+    modes, fi, fl = random_plan(B, T)
+    _, count = parallel_mask(T, modes, fi, fl)
+    for b in range(B):
+        for t in range(T):
+            segs = [j for j in fi[b, t].tolist() if j >= 0]
+            expected = kv_tokens(int(modes[b, t]), t, closed_segments(t, G), segs, CFG)
+            assert count[b, t].item() == expected, (b, t)
+
+
+def test_focus_reads_only_planned_parallel():
+    torch.manual_seed(0)
+    attn = Attention(CFG, use_rope=False, planned=True)
+    B, T, t = 1, 70, 60
+    modes = torch.full((B, T), FULL)
+    modes[0, t] = FOCUS
+    _, fi, fl = random_plan(B, T, modes=modes)
+    fi[0, t] = torch.tensor([1, -1])  # read only segment 1 (positions 16..31) besides sinks and the local window
+    x = torch.randn(B, T, CFG.d_model)
+    allowed = set(range(CFG.sinks)) | set(range(t - CFG.local + 1, t + 1)) | set(range(16, 32))
+    x2 = x.clone()
+    for s in range(t):
+        if s not in allowed:
+            x2[0, s] = torch.randn(CFG.d_model)
+    assert torch.allclose(run(attn, x, modes, fi, fl)[0, t], run(attn, x2, modes, fi, fl)[0, t], atol=1e-5)
+
+
+def test_local_launches_no_attention(monkeypatch):
+    attn = Attention(CFG, use_rope=False, planned=True)
+    calls = []
+    real = attn_mod.F.scaled_dot_product_attention
+    monkeypatch.setattr(attn_mod.F, "scaled_dot_product_attention", lambda *a, **k: calls.append(1) or real(*a, **k))
+    cache = KVCache.empty(1, CFG, max_len=8)
+    y = attn.step(torch.randn(1, 1, CFG.d_model), cache, skip=True)
+    assert calls == [] and cache.length == 1 and torch.count_nonzero(y) == 0
+
+
+def test_no_closed_segments():
+    torch.manual_seed(0)
+    attn = Attention(CFG, use_rope=False, planned=True)
+    T = 15  # no segment of 16 is closed yet
+    for mode in (FOCUS, GLOBAL):
+        modes = torch.full((1, T), mode)
+        _, fi, fl = random_plan(1, T, modes=modes)
+        _, count = parallel_mask(T, modes, fi, fl)
+        window = [len(set(range(min(CFG.sinks, t + 1))) | set(range(max(0, t - CFG.local + 1), t + 1))) for t in range(T)]
+        assert count[0].tolist() == window
+        assert run(attn, torch.randn(1, T, CFG.d_model), modes, fi, fl).isfinite().all()
+
+
+def test_bf16_no_nan():
+    torch.manual_seed(0)
+    attn = Attention(CFG, use_rope=False, planned=True).to(torch.bfloat16)
+    B, T = 2, 70
+    modes, fi, fl = random_plan(B, T)
+    mask, _ = parallel_mask(T, modes, fi, fl, torch.bfloat16)
+    assert (mask > torch.finfo(torch.bfloat16).min).any(-1).all()  # every row has an allowed key
+    x = torch.randn(B, T, CFG.d_model, dtype=torch.bfloat16)
+    assert run(attn, x, modes, fi, fl).isfinite().all()
+
+
+def test_short_sequence_equivalence():
+    torch.manual_seed(0)
+    cfg = replace(CFG, local=128, sinks=4, segment=256)  # T < 132 and no closed segment: window covers all
+    attn = Attention(cfg, use_rope=False, planned=True)
+    T = 40
+    x = torch.randn(1, T, cfg.d_model)
+    outs = []
+    for mode in (FOCUS, GLOBAL, FULL):
+        modes = torch.full((1, T), mode)
+        fi = torch.full((1, T, cfg.focus_k), -1)
+        mask, _ = build_planned_mask(
+            torch.arange(T), T, modes, fi, torch.zeros(1, T, cfg.focus_k), T // cfg.segment, cfg, x.dtype
+        )
+        outs.append(attn(x, attn_mask=mask, local_rows=modes == LOCAL))
+    assert torch.allclose(outs[0], outs[2], atol=1e-5) and torch.allclose(outs[1], outs[2], atol=1e-5)
+
+
+def test_bias_applied():
+    torch.manual_seed(0)
+    attn = Attention(CFG, use_rope=False, planned=True)
+    B, T, t = 1, 50, 45
+    modes = torch.full((B, T), FULL)
+    modes[0, t] = FOCUS
+    fi = torch.full((B, T, CFG.focus_k), -1)
+    fi[0, t] = torch.tensor([0, -1])
+    fl = torch.zeros(B, T, CFG.focus_k)
+    fl[0, t, 0] = -1.5
+    x = torch.randn(B, T, CFG.d_model)
+    y = run(attn, x, modes, fi, fl)[0, t]
+    q, k, v = attn._qkv(x, torch.arange(T))
+    window = set(range(CFG.sinks)) | set(range(t - CFG.local + 1, t + 1))
+    keys = sorted(window | set(range(16)))
+    bias = torch.tensor([0.0 if s in window else -1.5 for s in keys])
+    rep = attn.h // attn.hkv
+    heads = []
+    for h in range(attn.h):
+        kh, vh = k[0, h // rep, keys], v[0, h // rep, keys]
+        w = torch.softmax(q[0, h, t] @ kh.T / attn.d**0.5 + bias, dim=-1)
+        heads.append(w @ vh)
+    expected = attn.o(torch.cat(heads))
+    assert torch.allclose(y, expected, atol=1e-5)
+
+
+def test_decode_step_matches_parallel_with_plan():
+    torch.manual_seed(0)
+    attn = Attention(CFG, use_rope=False, planned=True)
+    B, T = 2, 70
+    modes, fi, fl = random_plan(B, T, seed=3)
+    x = torch.randn(B, T, CFG.d_model)
+    full = run(attn, x, modes, fi, fl)
+    cache = KVCache.empty(B, CFG, max_len=T)
+    for t in range(T):
+        mask, _ = build_planned_mask(torch.tensor([t]), t + 1, modes[:, t : t + 1], fi[:, t : t + 1], fl[:, t : t + 1],
+                                     (t + 1) // G, CFG, x.dtype)
+        y = attn.step(x[:, t : t + 1], cache, attn_mask=mask, local_rows=modes[:, t] == LOCAL)
+        assert torch.allclose(y[:, 0], full[:, t], atol=1e-4), t
