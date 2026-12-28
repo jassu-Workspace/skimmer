@@ -1,12 +1,13 @@
 """SkimmerLM: one class builds every ladder step L0–L4 from a ModelConfig."""
 
+import math
 from dataclasses import dataclass, field
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from skimmer.config import FULL, LOCAL, ModelConfig, run_order
+from skimmer.config import FOCUS, FULL, LOCAL, ModelConfig, run_order
 from skimmer.layers.attention import Attention, KVCache, build_planned_mask, planned_keys
 from skimmer.layers.basic import RMSNorm, SwiGLU
 from skimmer.layers.gdn import GatedDeltaNet
@@ -27,6 +28,12 @@ class ModelOut:
 class DecodeState:
     layers: list  # one entry per effective layer: KVCache for attention, GDNState (or None) for GDN
     pos: int = 0
+    # online plan of L4 (step without a plan): per-row span start and held mode, focus ids and their log p
+    span_start: list[int] | None = None
+    mode_host: list[int] | None = None
+    mode: Tensor | None = None
+    focus_idx: Tensor | None = None
+    focus_logp: Tensor | None = None
 
 
 def layer_kinds(cfg: ModelConfig) -> list[str]:
@@ -63,12 +70,16 @@ class Block(nn.Module):
         y, aux = self._ffn(self.norms2[p](x), p)
         return x + y, aux
 
-    def step(self, x_t: Tensor, st, p: int = 0, **attn):
+    def step(self, x_t: Tensor, st, p: int = 0, plan_fn=None, **attn):
+        """plan_fn(x_t, cache) -> attention kwargs, called after the new token enters the cache (online L4 plan)."""
         h = self.norms1[p](x_t)
         if self.kind == "gdn":
             y, st = self.mixer.step(h, st)
         else:
-            y = self.mixer.step(h, st, **attn)
+            q = self.mixer.cache_step(h, st)
+            if plan_fn is not None:
+                attn = plan_fn(x_t, st)
+            y = self.mixer.attend(q, st, **attn)
         x_t = x_t + y
         h = self.norms2[p](x_t)
         y = self.ffn.step(h, p) if isinstance(self.ffn, SkipMoE) else self.ffn(h)
@@ -190,9 +201,9 @@ class SkimmerLM(nn.Module):
         ]
         return DecodeState(layers)
 
-    def _decode_attn(self, t: int, modes: Tensor, focus_idx: Tensor, focus_logp: Tensor) -> dict:
+    def _decode_attn(self, t: int, modes: Tensor, focus_idx: Tensor, focus_logp: Tensor, m: list | None = None) -> dict:
         """Attention kwargs for decode position t: skip (all LOCAL), the mask (some row FULL), or gathered keys."""
-        m = modes.tolist()  # the one host sync per step
+        m = modes.tolist() if m is None else m  # the one host sync per step
         local, n_sum = modes == LOCAL, (t + 1) // self.cfg.segment
         if all(x == LOCAL for x in m):
             return {"skip": True, "local_rows": local}
@@ -204,22 +215,64 @@ class SkimmerLM(nn.Module):
             return {"attn_mask": mask, "local_rows": local}
         return {"keys": planned_keys(t, modes, focus_idx, focus_logp, n_sum, self.cfg), "local_rows": local}
 
+    def _online_plan(self, t: int, x_in: Tensor, emb: Tensor, cache: KVCache, state: DecodeState) -> dict:
+        """Plan position t inside step, as forward's hold_plan does over a whole sequence: a span restarts at t = 0,
+        after cfg.hold tokens, or when the replan probability passes replan_theta; FOCUS takes the top-k closed
+        segments by log p_seg against the first attention layer's cached summary keys."""
+        cfg = self.cfg
+        out = self.planner(x_in, emb)
+        best, replan = out.mode_logits[:, 0].argmax(-1), out.replan_logit[:, 0].sigmoid() > cfg.replan_theta
+        best_h, replan_h = torch.stack((best, replan.long())).tolist()  # the one host sync per step
+        B = len(best_h)
+        if state.span_start is None:
+            state.span_start, state.mode_host, state.mode = [0] * B, list(best_h), best.clone()
+            state.focus_idx = torch.full((B, cfg.focus_k), -1, dtype=torch.long, device=best.device)
+            state.focus_logp = torch.zeros(B, cfg.focus_k, device=best.device)
+        n = (t + 1) // cfg.segment
+        logp = None
+        for b in range(B):
+            s = state.span_start[b]
+            if not (t == 0 or t - s >= cfg.hold or (t > s and replan_h[b])):
+                continue
+            state.span_start[b], state.mode_host[b] = t, best_h[b]
+            state.mode[b] = best[b]
+            state.focus_idx[b], state.focus_logp[b] = -1, 0.0
+            if best_h[b] == FOCUS and n > 0:
+                if logp is None:
+                    keys = cache.sk[:, :, :n].permute(0, 2, 1, 3).flatten(2)  # (B, n, Hkv*D), as _first_attention
+                    logp = (torch.einsum("bq,bnq->bn", out.query[:, 0], keys) / math.sqrt(keys.shape[-1])).log_softmax(-1)
+                top = logp[b].topk(min(cfg.focus_k, n))
+                state.focus_idx[b, : len(top.indices)] = top.indices
+                state.focus_logp[b, : len(top.values)] = 0.0 if cfg.seg_kl else top.values
+        return self._decode_attn(t, state.mode, state.focus_idx, state.focus_logp, state.mode_host)
+
     @torch.no_grad()
     def step(self, idx_t: Tensor, state: DecodeState, plan: Plan | None = None) -> tuple[Tensor, DecodeState]:
-        """Decode one token. L4 needs the plan (B, T_total) from the caller in this phase."""
+        """Decode one token. L4 follows the given plan (B, T_total), or plans online when plan is None."""
         t = state.pos
+        emb = self.embed(idx_t)[:, None]
         attn: dict = {}
-        if self.planner is not None:
-            if plan is None:
-                raise ValueError("L4 decode needs a plan; online planning in step comes with the Phase 2 work")
+        online = self.planner is not None and plan is None
+        if online and self.cfg.planner != "skimmer":
+            raise ValueError(f"online planning is for the skimmer planner; pass a plan for {self.cfg.planner!r}")
+        if self.planner is not None and plan is not None:
             attn = self._decode_attn(t, plan.modes[:, t], plan.focus_idx[:, t], plan.focus_logp[:, t])
         layer = iter(range(len(state.layers)))
 
+        def plan_now(x_in, cache):
+            attn.update(self._online_plan(t, x_in, emb, cache, state))
+            return attn
+
         def run(blk, x, p):
             i = next(layer)
-            x, state.layers[i] = blk.step(x, state.layers[i], p, **(attn if blk.kind != "gdn" else {}))
+            if blk.kind == "gdn":
+                x, state.layers[i] = blk.step(x, state.layers[i], p)
+            elif online and not attn:
+                x, state.layers[i] = blk.step(x, state.layers[i], p, plan_fn=plan_now)
+            else:
+                x, state.layers[i] = blk.step(x, state.layers[i], p, **attn)
             return x
 
-        x = self._run_groups(self.embed(idx_t)[:, None], run)
+        x = self._run_groups(emb, run)
         state.pos += 1
         return self.lm_head(self.norm(x))[:, 0], state

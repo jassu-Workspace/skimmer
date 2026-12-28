@@ -127,3 +127,22 @@ def test_decode_gather_path_equals_parallel(monkeypatch):
     state = model.init_state(2, max_len=T)
     steps = [model.step(idx[:, t], state, plan=plan)[0] for t in range(T)]
     assert torch.allclose(torch.stack(steps, dim=1), full, atol=1e-4)
+
+
+def test_online_decode_equals_parallel():
+    torch.manual_seed(0)
+    model = SkimmerLM(CFG).eval()
+    with torch.no_grad():
+        model.planner.mlp[2].weight.mul_(20)  # spread mode and replan logits so several modes occur
+    idx = torch.randint(0, 256, (2, T))
+    with torch.no_grad():
+        out = model(idx)
+    plan = out.stats["plan"]
+    assert plan.modes.unique().numel() >= 2
+    state = model.init_state(2, max_len=T)
+    steps = []
+    for t in range(T):
+        logits, state = model.step(idx[:, t], state)
+        assert torch.equal(state.mode, plan.modes[:, t]), t
+        steps.append(logits)
+    assert torch.allclose(torch.stack(steps, dim=1), out.logits, atol=1e-4)
