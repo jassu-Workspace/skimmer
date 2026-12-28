@@ -70,7 +70,8 @@ class Block(nn.Module):
         else:
             y = self.mixer.step(h, st, **attn)
         x_t = x_t + y
-        y, _ = self._ffn(self.norms2[p](x_t), p)
+        h = self.norms2[p](x_t)
+        y = self.ffn.step(h, p) if isinstance(self.ffn, SkipMoE) else self.ffn(h)
         return x_t + y, st
 
 

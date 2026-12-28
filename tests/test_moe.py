@@ -82,3 +82,26 @@ def test_forward_under_autocast():
     with torch.autocast("cpu", dtype=torch.bfloat16):
         y, aux, _ = moe(torch.randn(1, 8, D))
     assert y.float().isfinite().all() and aux.isfinite()
+
+
+def test_step_equals_forward():
+    torch.manual_seed(0)
+    moe = SkipMoE(D, E, DFF)
+    x = torch.randn(3, D)
+    with torch.no_grad():
+        y, _, _ = moe(x[None])
+        assert torch.allclose(moe.step(x), y[0], atol=1e-5)
+
+
+def test_step_runs_no_nonzero():
+    from torch.profiler import profile
+
+    moe = SkipMoE(D, E, DFF)
+    with torch.no_grad(), profile() as p:
+        moe.step(torch.randn(1, D))
+    assert not [e.name for e in p.events() if "nonzero" in e.name]
+
+
+def test_parameter_count_unchanged():
+    moe = SkipMoE(D, E, DFF)
+    assert sum(t.numel() for t in moe.parameters()) == E * 3 * D * DFF + 2 * E * D
