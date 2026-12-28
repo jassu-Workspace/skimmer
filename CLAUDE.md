@@ -42,7 +42,7 @@ Mark a step Done when it finishes. The details for each phase are in the master 
 6. Phase 0 save data as dataset `skimmer-fineweb-16k` — Web (author) — Done
 7. Phase 2a code (tasks 1–8) — Laptop CPU — Done (branch `skimmer-2a`, CI PASS)
 8. Phase 0 synthetic-mix notebook build — Laptop CPU — Done (`kaggle/synth-mix/synth_mix.ipynb`)
-9. Phase 0 synthetic-mix run (~5 min), save as dataset `skimmer-synth` — Kaggle CPU (author) — Next
+9. Phase 0 synthetic-mix run (~5 min), save as dataset `skimmer-synth` — Kaggle CPU (author) — Done (run, 429 s)
 10. Phase 2a GPU check — Kaggle GPU (author) — Next (`kaggle/phase2-gpu/gpu_check.ipynb`)
 11. Phase 2b planner training build (Stage B/C) — Laptop CPU
 12. Phase 2b XS planner run and go/no-go gate — Kaggle GPU (author)

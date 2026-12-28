@@ -35,7 +35,7 @@
 
 ## Next (in order)
 1. **Data done 2026-12-28:** dataset `skimmer-fineweb-16k` (private): 3,000,000,000 train tokens in `train_000..005.bin`, 22,294,319 val tokens, vocab 16384, FineWeb-Edu sample/10BT files 000–003, 2,711,000 docs, tokenizers 0.23.3, 4,257 s.
-2. **Author next:** run `kaggle/synth-mix/synth_mix.ipynb` (CPU, input `skimmer-fineweb-16k`), then Output → New Dataset `skimmer-synth`.
+2. **Synth mix done 2026-12-28** (`kaggle/synth-mix`, 429 s): 300,000,269 tokens, niah 74,997,150 / var_track 75,004,752 / bios 75,003,535 / arith 74,994,832, seed 0. Author: Output → New Dataset `skimmer-synth`.
 3. **Phase 2a code done** on branch `skimmer-2a` ([plan](superpowers/plans/2026-12-28-skimmer-2a-gpu-port-and-decode.md)), 169 tests, CI PASS: autocast fixes (mask, MoE, PKM), fla in GDN (g in fp32), sync-free MoE step, gathered planned decode, online planning, `tools/profile_step.py`. **Author next:** run `kaggle/phase2-gpu/gpu_check.ipynb` (T4 x2). **Phase 2b plan written, waiting for approval** ([plan](superpowers/plans/2026-12-28-skimmer-2b-planner-training-and-gate.md)): Stage B labels from whole-sequence passes (author 2026-12-28), gate needs plan loss ≤ 1.01× FULL; XS token budget filled in from the GPU check.
 4. **Phase 2 GPU checklist:**
    - all in `gpu_check.py`: fla vs our reference, the illegal-memory retest, L4 fp16 step, throughput L0–L4, decode profile, DDP; Triton cache in `/kaggle/working`.

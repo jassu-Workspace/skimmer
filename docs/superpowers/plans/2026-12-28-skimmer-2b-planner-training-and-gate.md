@@ -120,7 +120,7 @@
 - Produces: `/kaggle/working/runs/{A, B_lam*, C_lam*}/log.jsonl` and `ckpt.pt`, the gate lines, and a last line `XS PLANNER DONE` (or the gate's FAIL line, exit 1).
 
 The script, with `--size XS --device cuda` defaults and `--a_tokens`, `--b_tokens`, `--c_tokens`:
-1. **Data dir:** `/kaggle/working/data`, with symlinks to every file of the fineweb input plus `synth_000.bin`, and the synth dataset's `meta.json` (it lists both `train_shards` and `synth_shards`). Assert exactly one meta of each kind is found.
+1. **Data dir:** `/kaggle/working/data`, with symlinks to every file of the fineweb input plus `synth_000.bin`, and the synth dataset's `meta.json` (it lists both `train_shards` and `synth_shards`). Find both by globbing `/kaggle/input/**/meta.json`: Kaggle mounts inputs at `/kaggle/input/datasets/<user>/<name>/data` (seen 2026-12-28), so never hard-code the path. Assert exactly one meta of each kind is found (the synth one has `synth_shards`).
 2. **Stage A:** `torchrun --nproc_per_node 2 -m skimmer.train --size XS --arch L4 --seq 1024 --tokens A_TOKENS --out runs/A`.
 3. **For each λ in {0.0, 0.02, 0.05}:** Stage B (`--stage B --init runs/A/ckpt.pt --lam λ --tokens B_TOKENS`), then Stage C (`--stage C --init runs/B_lamλ/ckpt.pt --tokens C_TOKENS`).
 4. `python tools/gate.py runs/C_lam*`.
