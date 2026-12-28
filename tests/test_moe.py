@@ -75,3 +75,10 @@ def test_output_shape_and_grad():
     assert y.shape == x.shape
     (y.sum() + aux).backward()
     assert x.grad is not None and moe.router.weight.grad is not None
+
+
+def test_forward_under_autocast():
+    moe = SkipMoE(D, E, DFF)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        y, aux, _ = moe(torch.randn(1, 8, D))
+    assert y.float().isfinite().all() and aux.isfinite()

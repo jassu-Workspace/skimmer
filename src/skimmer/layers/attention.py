@@ -112,9 +112,8 @@ class Attention(nn.Module):
     def forward(self, x: Tensor, attn_mask: Tensor | None = None, local_rows: Tensor | None = None) -> Tensor:
         q, k, v = self._qkv(x, torch.arange(x.shape[1], device=x.device))
         k, v = self._with_summaries(k, v, attn_mask)
-        y = F.scaled_dot_product_attention(
-            q, k, v, attn_mask=attn_mask, is_causal=attn_mask is None, enable_gqa=self.hkv != self.h
-        )
+        mask = None if attn_mask is None else attn_mask.to(q.dtype)  # autocast: q is fp16/bf16, the mask fp32
+        y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, is_causal=mask is None, enable_gqa=self.hkv != self.h)
         return self._zero_local(self._out(y), local_rows)
 
     def step(
@@ -133,5 +132,6 @@ class Attention(nn.Module):
             return x_t.new_zeros(x_t.shape)
         k, v = cache.k[:, :, : cache.length], cache.v[:, :, : cache.length]
         k, v = self._with_summaries(k, v, attn_mask)
-        y = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, enable_gqa=self.hkv != self.h)
+        mask = None if attn_mask is None else attn_mask.to(q.dtype)
+        y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=self.hkv != self.h)
         return self._zero_local(self._out(y), None if local_rows is None else local_rows[:, None])

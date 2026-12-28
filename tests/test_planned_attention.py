@@ -187,3 +187,21 @@ def test_mask_matches_dense_reference():
     assert torch.allclose(mask, ref_mask)
     mask.clamp(min=-10).sum().backward()  # the LM loss trains p_seg through this bias
     assert focus_logp.grad is not None and focus_logp.grad.abs().sum() > 0
+
+
+def test_mask_follows_query_dtype_under_autocast(monkeypatch):
+    from skimmer.model import SkimmerLM
+
+    seen = []
+    real = torch.nn.functional.scaled_dot_product_attention
+
+    def spy(q, k, v, attn_mask=None, **kw):
+        seen.append((q.dtype, None if attn_mask is None else attn_mask.dtype))
+        return real(q, k, v, attn_mask=attn_mask, **kw)
+
+    monkeypatch.setattr(torch.nn.functional, "scaled_dot_product_attention", spy)
+    model = SkimmerLM(replace(preset("TINY", "L4"), segment=16, local=8, sinks=2, hold=8, focus_k=2)).eval()
+    with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16):
+        out = model(torch.randint(0, 256, (1, 40)))
+    assert seen and all(m is None or m == q for q, m in seen)
+    assert out.logits.float().isfinite().all()

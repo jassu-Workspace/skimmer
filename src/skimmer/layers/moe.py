@@ -39,7 +39,7 @@ class SkipMoE(nn.Module):
         for e, expert in enumerate(self.experts):  # zero slots are never visited: no matmul, no output
             tok, slot = (idx == e).nonzero(as_tuple=True)
             if tok.numel():
-                out.index_add_(0, tok, expert(flat[tok]) * w[tok, slot, None])
+                out.index_add_(0, tok, (expert(flat[tok]) * w[tok, slot, None]).to(out.dtype))  # autocast: bf16/fp16 in
                 real += tok.numel()
         n_slots = probs.shape[-1]
         frac = torch.bincount(idx.flatten(), minlength=n_slots).to(probs.dtype) / idx.numel()

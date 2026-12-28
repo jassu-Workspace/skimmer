@@ -34,5 +34,5 @@ class ProductKeyMemory(nn.Module):
     def forward(self, x: Tensor) -> Tensor:
         flat = x.reshape(-1, x.shape[-1])
         idx, scores = self.select(flat)
-        out = self.values(idx, per_sample_weights=scores.softmax(-1))
+        out = self.values(idx, per_sample_weights=scores.softmax(-1).to(self.values.weight.dtype))  # autocast-safe
         return out.reshape(x.shape)

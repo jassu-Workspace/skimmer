@@ -67,3 +67,10 @@ def test_loss_falls():
         opt.step()
         losses.append(loss.item())
     assert losses[-1] <= 0.5 * losses[0]
+
+
+def test_forward_under_autocast():
+    pkm = ProductKeyMemory(16, n_sub_keys=8, topk=4)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        y = pkm(torch.randn(2, 5, 16))
+    assert y.float().isfinite().all()
