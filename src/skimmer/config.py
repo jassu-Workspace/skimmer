@@ -6,6 +6,7 @@ from typing import Literal
 from torch import nn
 
 Arch = Literal["L0", "L1", "L2", "L3", "L4"]
+LOCAL, FOCUS, GLOBAL, FULL = 0, 1, 2, 3  # Scope Planner modes
 ARCHS: tuple[str, ...] = ("L0", "L1", "L2", "L3", "L4")
 
 
