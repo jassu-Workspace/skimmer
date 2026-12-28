@@ -4,7 +4,14 @@ Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Pha
 
 ## Where we are
 - **Phase 0 (setup): about half done.**
-- **Phase 1 (build): not started.** It waits for the author to approve the Phase 1a plan.
+- **Phase 1a (model core): built.** 15/15 tasks, 112 tests, CI green on Python 3.11 and 3.12, branch `skimmer-stage1-core`. Ledger with every ruling: [stage1-core-ledger](superpowers/plans/2026-12-28-skimmer-stage1-core-ledger.md).
+- Phase 1a leftovers:
+  - review fix 1: mask memory at S size;
+  - fix 2: delete the unused decode `kv_index`;
+  - security follow-ups: pin fla in env_check, CI `permissions: contents: read`;
+  - XS smoke run (`tools/xs_smoke.py`) on Kaggle CPU;
+  - merge to main (author's yes).
+- **Phase 1b and 1c: not started.**
 
 ## Done
 - Design doc v2, **Skimmer**: [spec](specs/2026-12-28-hybrid-architecture-design.md).
@@ -28,9 +35,9 @@ Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Pha
 - [ ] Hugging Face and OpenReview accounts (author)
 
 ## Next (in order)
-1. **Author:** approve the Phase 1a plan and the planner-input change (below).
-2. **Claude:** build Phase 1a with TDD. CI runs the tests free on GitHub.
-3. **Claude:** write the Phase 1b and 1c plans (baselines, data, training loop, eval).
+1. **Claude:** do the Phase 1a leftovers above.
+2. **Claude:** write and build Phase 1b (B1–B4 rivals, ablations) and 1c (data, training loop, eval). Keep both minimal; no over-engineering.
+3. **Author:** run the Kaggle CPU jobs (XS smoke, data prep) in the web UI; say yes to merge.
 4. **Phase 2 checklist**, carried from the T4 check:
    - prove the fla kernels are correct against our own reference;
    - retest the earlier illegal-memory-access case (B=2, T=512, final state, no launch blocking);
@@ -39,7 +46,8 @@ Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Pha
    - measure the fla chunk speed.
 
 ## Open decisions (author)
-- **The Phase 1a plan, and the planner-input change.** Spec §6.2 makes training circular. Proposed fix: the planner reads the hidden state entering the first attention layer plus E(x_t), and p_seg uses the first attention layer's segment index.
+- Approved 2026-12-28: the Phase 1a plan, and the planner-input change (h_pre + E(x_t), first attention layer's segment index). The spec is updated.
+- Pending: adding the `tokenizers` dependency for Phase 1c.
 - Target venue: arXiv preprint plus TMLR (proposed). Check AI-disclosure rules before drafting.
 - Stage-3 budget (~$110): only if Skimmer wins at M.
 
@@ -48,5 +56,5 @@ Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Pha
 - Every paper number comes from a logged run.
 - One Kaggle account only (Kaggle terms). Ask before each vast.ai rental, with GPU and price.
 - The author runs Kaggle jobs in the web UI. Claude gives click steps and code to paste; no CLI.
-- Commit only when asked. Third-party PDFs and images stay gitignored.
+- **Push all work to GitHub at the end of every session** (author's order 2026-12-28; see `CLAUDE.md`). Third-party PDFs and images stay gitignored.
 - Review scripts are in [research/lit-tools/](research/lit-tools/).
