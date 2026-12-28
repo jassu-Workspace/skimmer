@@ -2,7 +2,8 @@
 
 One GPU or CPU:  python -m skimmer.train --size S --arch L4 --data DIR --out DIR
 Two T4s:         torchrun --nproc_per_node 2 -m skimmer.train ...
-DIR holds data_prep.py output (meta.json, train_*.bin, val_*.bin). OUT/ckpt.pt is resumed automatically.
+DIR holds data_prep.py output (meta.json, train_*.bin, val_*.bin) plus tools/make_synth.py's synth_000.bin.
+OUT/ckpt.pt is resumed automatically.
 """
 
 import argparse
@@ -43,6 +44,7 @@ def parse(argv=None) -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=2e-3)
     p.add_argument("--warmup_frac", type=float, default=0.02)
     p.add_argument("--weight_decay", type=float, default=0.1)
+    p.add_argument("--synth_frac", type=float, default=0.1)  # spec: FineWeb-Edu plus a 10% synthetic mix
     p.add_argument("--max_minutes", type=float, default=11 * 60)
     p.add_argument("--ckpt_minutes", type=float, default=30)
     p.add_argument("--log_every", type=int, default=20)
@@ -75,6 +77,12 @@ class Tokens:
         return torch.stack(rows)
 
 
+def mixed_batch(web: Tokens, synth: Tokens | None, frac: float, B: int, T: int, gen: torch.Generator) -> torch.Tensor:
+    """B rows, each from the synthetic shards with probability frac, else from web text."""
+    n = int(torch.bernoulli(torch.full((B,), frac), generator=gen).sum()) if frac > 0 else 0
+    return torch.cat([src.batch(k, T, gen) for src, k in ((web, B - n), (synth, n)) if k])
+
+
 def git_hash() -> str:
     try:
         out = subprocess.run(
@@ -103,6 +111,9 @@ def main(argv=None) -> None:
     if meta["vocab_size"] > cfg.vocab_size:
         raise SystemExit(f"data vocab {meta['vocab_size']} > model vocab {cfg.vocab_size}")
     train = Tokens(data, meta["train_shards"])
+    if args.synth_frac > 0 and not meta.get("synth_shards"):
+        raise SystemExit(f"--synth_frac {args.synth_frac} needs synth_shards in meta.json: run tools/make_synth.py")
+    synth = Tokens(data, meta["synth_shards"]) if args.synth_frac > 0 else None
     val = np.concatenate([np.memmap(data / n, dtype=np.uint16, mode="r") for n in meta["val_shards"]])
     total = args.tokens // (world * args.micro_batch * args.accum * args.seq)
     warmup = max(1, int(args.warmup_frac * total))
@@ -171,7 +182,7 @@ def main(argv=None) -> None:
             group["lr"] = lr_at(step, total, args.lr, warmup)
         ce_sum = 0.0
         for micro in range(args.accum):
-            xy = train.batch(args.micro_batch, args.seq, gen).to(device, non_blocking=True)
+            xy = mixed_batch(train, synth, args.synth_frac, args.micro_batch, args.seq, gen).to(device, non_blocking=True)
             kw = {}
             if raw.planner is not None:
                 modes = sample_stage_a_modes(args.micro_batch, args.seq, cfg, step / total, gen)

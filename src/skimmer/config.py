@@ -8,6 +8,7 @@ from torch import nn
 Arch = Literal["L0", "L1", "L2", "L3", "L4"]
 LOCAL, FOCUS, GLOBAL, FULL = 0, 1, 2, 3  # Scope Planner modes
 ARCHS: tuple[str, ...] = ("L0", "L1", "L2", "L3", "L4")
+PLANNERS = ("skimmer", "b1", "b2", "b3_full", "b3_local", "b4", "two_mode")
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,13 @@ class ModelConfig:
     hold: int = 64
     replan_theta: float = 0.5
     explore_eps: float = 0.1
+    planner: str = "skimmer"  # or a rival / ablation from PLANNERS (spec §7), all on the L4 backbone
+    seg_kl: bool = False  # ablation: segment scores trained by KL to full-attention mass, bias off
+    b4_budget: float = 0.25  # B4: share of tokens that get FULL attention
+
+    def __post_init__(self):
+        if self.planner not in PLANNERS:
+            raise ValueError(f"unknown planner {self.planner!r}; expected one of {PLANNERS}")
 
     @property
     def n_layers(self) -> int:

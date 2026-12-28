@@ -75,6 +75,27 @@ def segment_logp(query: Tensor, seg_keys: Tensor, G: int) -> Tensor:
     return scores.masked_fill(~valid, low).log_softmax(-1).masked_fill(~valid, low)
 
 
+def kl_segment_loss(q: Tensor, k: Tensor, seg_logp: Tensor, G: int, rows: Tensor) -> Tensor:
+    """KL ablation (spec §7): KL(target || p_seg) at query rows `rows`, where target is the full causal attention
+    mass of (q, k) summed per closed segment, heads averaged, renormalized and detached. q (B, H, T, D), k (B, Hkv,
+    T, D). Rows with no closed segment are skipped. Only `rows` are scored, so memory is O(rows * T)."""
+    rows = rows[(rows + 1) // G > 0]
+    if rows.numel() == 0:
+        return q.new_zeros(())
+    B, H, T, D = q.shape
+    S = seg_logp.shape[-1]
+    k = k.repeat_interleave(H // k.shape[1], dim=1)
+    scores = torch.einsum("bhrd,bhtd->bhrt", q[:, :, rows], k) / math.sqrt(D)
+    scores = scores.masked_fill(torch.arange(T, device=q.device)[None, :] > rows[:, None], float("-inf"))
+    attn = scores.float().softmax(-1).mean(1)  # (B, R, T)
+    closed = ((rows + 1) // G)[:, None]  # (R, 1)
+    valid = torch.arange(S, device=q.device)[None, :] < closed
+    mass = attn[..., : S * G].reshape(B, len(rows), S, G).sum(-1).masked_fill(~valid, 0.0)
+    target = (mass / mass.sum(-1, keepdim=True)).detach()
+    logp = seg_logp[:, rows].float().masked_fill(~valid, 0.0)
+    return (torch.xlogy(target, target) - target * logp).sum(-1).mean()
+
+
 def _span_starts(B: int, T: int, cfg: ModelConfig, replan_prob: Tensor | None, device) -> Tensor:
     if replan_prob is None:
         return (torch.arange(T, device=device) // cfg.hold * cfg.hold).expand(B, T).contiguous()

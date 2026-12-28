@@ -8,9 +8,9 @@
 - **Phase 1c: data prep and training loop built.**
   - `kaggle/data-prep/data_prep.ipynb`: 16K BPE (tokenizers 0.23.3) + ~3B uint16 tokens. Author: Save & Run All, then Output → New Dataset `skimmer-fineweb-16k`.
   - `src/skimmer/train.py`: Stage A, fp16+GradScaler, DDP, JSONL log, 30-min atomic checkpoints, exact resume. DDP checked on 2×CPU gloo.
-  - `kaggle/xs-check/xs_check.ipynb`: Phase 1a exit check (`XS SMOKE PASS`).
-  - Deferred: 10% synthetic mix and the eval harness (tomorrow, with 1b). Rulings in the [ledger](superpowers/plans/2026-12-28-skimmer-stage1-core-ledger.md).
-- **Phase 1b: not started** (not needed until Phase 4).
+  - `kaggle/xs-check/xs_check.ipynb`: **PASS on Kaggle CPU 2026-12-28** (5a0b3f1): L0 loss 9.74→0.012 in 183 s, L4 9.81→0.067 in 449 s.
+- **Phase 1b + 1c eval: built** ([plan](superpowers/plans/2026-12-28-skimmer-1b-rivals-and-eval.md), rulings in the ledger).
+  - Rivals B1–B4, two-mode and KL ablations (`ModelConfig.planner`, `seg_kl`); `synthetic.py` tasks, `evaluate.py` scorer, `lm_eval_adapter.py` (lm-eval 0.4.13, `eval` extra), `tools/make_synth.py` (10% mix, `--synth_frac 0.1` default), `tools/bench.py`.
 
 ## Done
 - Design doc v2, **Skimmer**: [spec](specs/2026-12-28-hybrid-architecture-design.md).
@@ -34,8 +34,8 @@
 - [ ] Hugging Face and OpenReview accounts (author)
 
 ## Next (in order)
-1. **Author:** run `kaggle/data-prep/data_prep.ipynb` and `kaggle/xs-check/xs_check.ipynb` on Kaggle (CPU).
-2. **Claude (tomorrow):** Phase 1b (B1–B4 rivals, ablations), the 1c eval harness, the 10% synthetic mix. Minimal.
+1. **Author:** run `kaggle/data-prep/data_prep.ipynb` on Kaggle (CPU), then Output → New Dataset `skimmer-fineweb-16k`.
+2. **Next build:** a Kaggle step that runs `tools/make_synth.py` on the data and publishes the synth shard (input datasets are read-only).
 3. **Phase 2** GPU port: wire fla kernels into GDN, fix the fp16 autocast mask dtype, DDP on 2×T4 (nccl).
 4. **Phase 2 checklist**, carried from the T4 check:
    - prove the fla kernels are correct against our own reference;

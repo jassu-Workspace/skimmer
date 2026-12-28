@@ -100,3 +100,13 @@ def test_loss_falls_stage_a():
         opt.step()
         losses.append(loss.item())
     assert losses[-1] <= 0.5 * losses[0]
+
+
+def test_forward_returns_the_plan_it_used():
+    torch.manual_seed(0)
+    model = SkimmerLM(CFG).eval()
+    idx = torch.randint(0, 256, (2, T))
+    out = model(idx)
+    plan = out.stats["plan"]
+    assert plan.modes.shape == (2, T)
+    assert torch.allclose(model(idx, plan=plan).logits, out.logits, atol=1e-5)
