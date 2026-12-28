@@ -42,7 +42,7 @@
    - retest the earlier illegal-memory-access case (B=2, T=512, final state, no launch blocking);
    - keep the GDN gate g in fp32;
    - save the Triton cache across sessions;
-   - measure the fla chunk speed.
+   - measure the fla chunk speed; decode is 3x slower than L0 (TINY CPU, README figures): GDN step ~50%, MoE `nonzero` 48 syncs/token.
 
 ## Open decisions (author)
 - Approved 2026-12-28: the Phase 1a plan, and the planner-input change (h_pre + E(x_t), first attention layer's segment index). The spec is updated.

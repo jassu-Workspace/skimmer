@@ -1,6 +1,7 @@
 # Third-party papers and figures: not ours to redistribute. papers/README.md links each on arXiv.
 *.pdf
 *.png
+!docs/figures/*.png
 # Python and run outputs
 __pycache__/
 *.pyc
