@@ -50,8 +50,8 @@ Progress:
 
 The Phase 1a plan is written and waits for the author's approval. Phase 1 is split into three plans:
 - [2026-12-28-skimmer-stage1-core.md](2026-12-28-skimmer-stage1-core.md) (1a, core);
-- 1b (baselines and ablations), to be written;
-- 1c (data, training loop, eval), to be written.
+- 1b (baselines and ablations) and the 1c eval harness: [plan](2026-12-28-skimmer-1b-rivals-and-eval.md), waiting for approval;
+- 1c data prep and training loop: built (see STATUS).
 
 
 A detailed TDD build plan, written with the writing-plans skill, comes before any code. Order:
