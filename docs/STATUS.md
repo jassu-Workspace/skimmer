@@ -29,13 +29,13 @@
 - [x] Git repo and public GitHub repo
 - [x] Kaggle GPU pipeline proven (env check)
 - [x] Free cloud CI (GitHub Actions)
-- [ ] Data: tokenizer plus ~3B-token shards as a Kaggle dataset (Phase 1c plan)
+- [x] Data: tokenizer plus 3B-token shards as Kaggle dataset `skimmer-fineweb-16k`
 - [ ] arXiv endorser (author)
 - [ ] Hugging Face and OpenReview accounts (author)
 
 ## Next (in order)
-1. **Author:** data prep is running (2.40B train tokens at 3504 s). When it prints `DATA PREP DONE`: Output → New Dataset `skimmer-fineweb-16k`.
-2. **Next build:** a Kaggle step that runs `tools/make_synth.py` on the data and publishes the synth shard (input datasets are read-only).
+1. **Data done 2026-12-28:** dataset `skimmer-fineweb-16k` (private): 3,000,000,000 train tokens in `train_000..005.bin`, 22,294,319 val tokens, vocab 16384, FineWeb-Edu sample/10BT files 000–003, 2,711,000 docs, tokenizers 0.23.3, 4,257 s.
+2. **Author next:** run `kaggle/synth-mix/synth_mix.ipynb` (CPU, input `skimmer-fineweb-16k`), then Output → New Dataset `skimmer-synth`.
 3. **Phase 2a code done** on branch `skimmer-2a` ([plan](superpowers/plans/2026-12-28-skimmer-2a-gpu-port-and-decode.md)), 169 tests, CI PASS: autocast fixes (mask, MoE, PKM), fla in GDN (g in fp32), sync-free MoE step, gathered planned decode, online planning, `tools/profile_step.py`. **Author next:** run `kaggle/phase2-gpu/gpu_check.ipynb` (T4 x2). Then the 2b plan (planner training + gate), sized from its throughput lines.
 4. **Phase 2 GPU checklist:**
    - all in `gpu_check.py`: fla vs our reference, the illegal-memory retest, L4 fp16 step, throughput L0–L4, decode profile, DDP; Triton cache in `/kaggle/working`.
