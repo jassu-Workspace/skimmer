@@ -169,7 +169,7 @@ class SkimmerLM(nn.Module):
                     T // self.cfg.segment, self.cfg, x.dtype,
                 )
                 attn.update(attn_mask=mask, local_rows=plan.modes == LOCAL)
-                stats.update(kv_count=kv_count, mode_hist=torch.bincount(plan.modes.flatten(), minlength=4))
+                stats.update(kv_count=kv_count, mode_hist=torch.bincount(plan.modes.flatten(), minlength=4), plan=plan)
             x, aux = blk(x, p, **(attn if blk.kind != "gdn" else {}))
             aux_total.append(aux)
             return x
