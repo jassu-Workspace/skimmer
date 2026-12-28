@@ -7,14 +7,21 @@ from skimmer.layers.basic import SwiGLU
 
 
 class SkipMoE(nn.Module):
-    def __init__(self, d: int, n_experts: int, expert_d_ff: int, top_k: int = 2, balance_w: float = 0.01):
+    def __init__(
+        self, d: int, n_experts: int, expert_d_ff: int, top_k: int = 2, balance_w: float = 0.01, n_routers: int = 1
+    ):
         super().__init__()
         self.n_experts, self.top_k, self.balance_w = n_experts, top_k, balance_w
-        self.router = nn.Linear(d, 2 * n_experts, bias=False)  # slots [0, E) are experts, [E, 2E) are zero slots
+        # slots [0, E) are experts, [E, 2E) are zero slots; one router per loop pass, experts shared
+        self.routers = nn.ModuleList(nn.Linear(d, 2 * n_experts, bias=False) for _ in range(n_routers))
         self.experts = nn.ModuleList(SwiGLU(d, expert_d_ff) for _ in range(n_experts))
 
-    def _route(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        probs = self.router(x).softmax(-1)  # (N, 2E)
+    @property
+    def router(self) -> nn.Linear:
+        return self.routers[0]
+
+    def _route(self, x: Tensor, pass_idx: int = 0) -> tuple[Tensor, Tensor, Tensor]:
+        probs = self.routers[pass_idx](x).softmax(-1)  # (N, 2E)
         w, idx = probs.topk(self.top_k, dim=-1)
         return probs, idx, w / w.sum(-1, keepdim=True)
 
@@ -23,10 +30,10 @@ class SkipMoE(nn.Module):
         _, idx, w = self._route(x)
         return idx, w
 
-    def forward(self, x: Tensor) -> tuple[Tensor, Tensor, dict]:
+    def forward(self, x: Tensor, pass_idx: int = 0) -> tuple[Tensor, Tensor, dict]:
         shape = x.shape
         flat = x.reshape(-1, shape[-1])
-        probs, idx, w = self._route(flat)
+        probs, idx, w = self._route(flat, pass_idx)
         out = torch.zeros_like(flat)
         real = 0
         for e, expert in enumerate(self.experts):  # zero slots are never visited: no matmul, no output
