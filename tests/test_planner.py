@@ -101,3 +101,9 @@ def test_stage_a_mix():
     assert (early == FOCUS).sum() == 0 and abs((early == GLOBAL).float().mean().item() - 0.4) <= 0.02
     starts = modes[:, :: CFG.hold]
     assert (modes == starts.repeat_interleave(CFG.hold, dim=1)[:, :640]).all()  # one mode per span
+
+
+def test_hold_plan_shorter_than_one_segment():
+    modes = torch.full((2, G - 1), FOCUS)  # no segment closes, so there is nothing to focus on
+    plan, _ = _plan(modes, explore=True)
+    assert (plan.focus_idx == -1).all() and (plan.focus_logp == 0).all()

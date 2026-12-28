@@ -119,6 +119,7 @@ def hold_plan(
         idx_at[b, t, :kk] = top.to(mode.device)
     focus_idx = idx_at.gather(1, starts[..., None].expand(-1, -1, k))
     logp_at = seg_logp.gather(1, starts[..., None].expand(-1, -1, seg_logp.shape[-1]))
+    logp_at = torch.cat((logp_at, logp_at.new_zeros(B, T, 1)), dim=-1)  # padded slots (and T < G) read this zero
     focus_logp = logp_at.gather(2, focus_idx.clamp(min=0)).masked_fill(focus_idx < 0, 0.0)
     return Plan(mode.gather(1, starts), focus_idx, focus_logp)
 
