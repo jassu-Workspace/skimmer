@@ -1,0 +1,1228 @@
+[
+ {
+  "id": "2305.16300",
+  "title": "Landmark Attention: Random-Access Infinite Context Length for Transformers",
+  "authors": [
+   "Amirkeivan Mohtashami",
+   "Martin Jaggi"
+  ],
+  "date": "2023-05-25",
+  "abstract": "While Transformers have shown remarkable success in natural language processing, their attention mechanism's large memory requirements have limited their ability to handle longer contexts. Prior approaches, such as recurrent memory or retrieval-based augmentation, have either compromised the random-access flexibility of attention (i.e., the capability to select any token in the entire context) or relied on separate mechanisms for relevant context retrieval, which may not be compatible with the model's attention. In this paper, we present a novel approach that allows access to the complete context while retaining random-access flexibility, closely resembling running attention on the entire context. Our method uses a landmark token to represent each block of the input and trains the attention to use it for selecting relevant blocks, enabling retrieval of blocks directly through the attention mechanism instead of by relying on a separate mechanism. Our approach seamlessly integrates with specialized data structures and the system's memory hierarchy, enabling processing of arbitrarily long context lengths. We demonstrate that our method can obtain comparable performance with Transformer-XL while significantly reducing the number of retrieved tokens in each step. Finally, we show that fine-tuning LLaMA 7B with our method successfully extends its context length capacity to over 32k tokens, allowing for inference at the context lengths of GPT-4. We release the implementation of landmark attention and the code to reproduce our experiments at https://github.com/epfml/landmark-attention/.",
+  "cat": "cs.CL",
+  "key": "mohtashami2023landmark"
+ },
+ {
+  "id": "2605.28384",
+  "title": "Meta-Attention: Bayesian Per-Token Routing for Efficient Transformer Inference",
+  "authors": [
+   "Alan Ferrari"
+  ],
+  "date": "2026-05-27",
+  "abstract": "Standard transformer architectures apply a single attention mechanism uniformly across all tokens and sequence positions, irrespective of local context or computational budget. We propose Meta-Attention, a framework that dynamically routes each token to the most appropriate attention strategy -- full softmax attention, linear (kernel) attention, or sliding-window local attention -- via a Bayesian Meta-Controller. Unlike prior routing approaches that use deterministic or prior-free learned routing, the Meta-Controller treats per-token mechanism selection as posterior inference under a compute-aware Dirichlet prior: routing weights are the output of an amortised variational posterior q(alpha | x_t; phi) trained with an Evidence Lower Bound (ELBO) objective that jointly encodes task performance and attention-mechanism cost. This design produces principled routing uncertainty estimates that govern the soft-to-hard routing transition, mitigates routing collapse without ad hoc load-balancing losses, and yields better compute-performance trade-offs than deterministic or prior-free learned routing at negligible overhead. Phase 1 empirical results on a Tiny LM benchmark confirm core predictions: the Bayesian controller's learned routing distribution implies a projected normalised FLOP cost of 25.1% under hard routing, vs. 59.3% for the prior-free baseline (-34.2 pp), and reduces routing entropy from 55.8% to 43.3% (-12.5 pp), demonstrating that the Dirichlet prior prevents routing collapse while the non-Bayesian model defaults to full attention. We present the Bayesian architecture, ELBO training objective, and a Phase 1 PyTorch prototype validating forward-pass correctness, posterior diversity, and a controlled ablation against a prior-free baseline. Code available at: https://github.com/KFEAL/meta-attention",
+  "cat": "cs.LG",
+  "key": "ferrari2026meta"
+ },
+ {
+  "id": "2606.06467",
+  "title": "You Only Index Once: Cross-Layer Sparse Attention with Shared Routing",
+  "authors": [
+   "Yutao Sun",
+   "Yanqi Zhang",
+   "Li Dong",
+   "Jianyong Wang",
+   "Furu Wei"
+  ],
+  "date": "2026-06-04",
+  "abstract": "Long-context inference in modern LLMs is increasingly constrained by decoding efficiency, especially in reasoning-heavy settings where models generate long intermediate chains of thought. Existing sparse attention methods often face a practical efficiency-quality trade-off. Structured block sparse methods typically provide stronger acceleration but incur noticeable quality loss, while token sparse methods are usually more accurate yet deliver limited end-to-end speedup because top-k routing over the full cache remains expensive. In this work, we propose cross-layer sparse attention (CLSA), which is built on top of KV-sharing architectures such as YOCO. The core idea is to share not only the KV cache across cross-decoder layers, but also the routing index. A single indexer computes token-level top-k selection once and reuses the resulting index across layers, thereby preserving the fine-grained selectivity of token sparse attention while amortizing the routing overhead. The resulting architecture improves all major inference bottlenecks jointly, including pre-filling, KV-cache storage, and long-context decoding. Experiments across short-context and long-context benchmarks show that CLSA is both accurate and efficient, achieving up to 7.6x decoding speedup and 17.1x overall throughput improvement at 128K context. These results suggest a more complete architectural solution for long-context LLMs that jointly advances model quality and inference efficiency.",
+  "cat": "cs.CL",
+  "key": "sun2026you"
+ },
+ {
+  "id": "2604.20920",
+  "title": "Simplified Sparse Attention via Gist Tokens",
+  "authors": [
+   "Yuzhen Mao",
+   "Michael Y. Li",
+   "Emily B. Fox"
+  ],
+  "date": "2026-04-22",
+  "abstract": "Sparse attention can reduce the cost of long-context inference, but most variants introduce new architectural components. We introduce Simplified Sparse Attention (SSA), a simpler approach to sparse attention that requires no architectural changes. Concretely, we first perform continued pretraining on sequences interleaved with gist tokens. We optimize the standard next-token loss as usual, but the gist tokens use an attention mask to restrict what parts of the context the language model can attend to; this teaches the model to pack each chunk's important information into the gist tokens. At inference time, SSA scores chunks via attention between the current query and the small set of gist tokens, selectively unfolding the top-k chunks by reintroducing their corresponding raw tokens. Since the query is scored only against the gist tokens, we avoid the memory-bandwidth cost associated with naive scoring against the full KV cache, without requiring the auxiliary KV cache approach used by sparse attention methods. On LongBench, SSA consistently outperforms compression and inference-time sparse-attention baselines under the same compression ratio. More strikingly, in retrieval-augmented generation, SSA can even outperform full attention after continued pretraining by over 5.7 points. We attribute this to the ability of SSA's selective unfolding, which concentrates attention on the query-relevant chunks and effectively filters out noise. SSA further extends to a hierarchical gist-of-gist variant (H-SSA) that achieves log-linear decoding complexity while maintaining or improving accuracy at high compression ratios up to 32x. The code is available at https://github.com/yuzhenmao/simplified-sparse-attention/.",
+  "cat": "cs.LG",
+  "key": "mao2026simplified"
+ },
+ {
+  "id": "2502.11089",
+  "title": "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention",
+  "authors": [
+   "Jingyang Yuan",
+   "Huazuo Gao",
+   "Damai Dai",
+   "Junyu Luo",
+   "Liang Zhao",
+   "Zhengyan Zhang",
+   "Zhenda Xie",
+   "Y. X. Wei",
+   "Lean Wang",
+   "Zhiping Xiao",
+   "Yuqing Wang",
+   "Chong Ruan",
+   "Ming Zhang",
+   "Wenfeng Liang",
+   "Wangding Zeng"
+  ],
+  "date": "2025-02-16",
+  "abstract": "Long-context modeling is crucial for next-generation language models, yet the high computational cost of standard attention mechanisms poses significant computational challenges. Sparse attention offers a promising direction for improving efficiency while maintaining model capabilities. We present NSA, a Natively trainable Sparse Attention mechanism that integrates algorithmic innovations with hardware-aligned optimizations to achieve efficient long-context modeling. NSA employs a dynamic hierarchical sparse strategy, combining coarse-grained token compression with fine-grained token selection to preserve both global context awareness and local precision. Our approach advances sparse attention design with two key innovations: (1) We achieve substantial speedups through arithmetic intensity-balanced algorithm design, with implementation optimizations for modern hardware. (2) We enable end-to-end training, reducing pretraining computation without sacrificing model performance. As shown in Figure 1, experiments show the model pretrained with NSA maintains or exceeds Full Attention models across general benchmarks, long-context tasks, and instruction-based reasoning. Meanwhile, NSA achieves substantial speedups over Full Attention on 64k-length sequences across decoding, forward propagation, and backward propagation, validating its efficiency throughout the model lifecycle.",
+  "cat": "cs.CL",
+  "key": "yuan2025native"
+ },
+ {
+  "id": "2508.02124",
+  "title": "Trainable Dynamic Mask Sparse Attention",
+  "authors": [
+   "Jingze Shi",
+   "Yifan Wu",
+   "Yiran Peng",
+   "Bingheng Wu",
+   "Liangdong Wang",
+   "Guang Liu",
+   "Yuyu Luo"
+  ],
+  "date": "2025-08-04",
+  "abstract": "The increasing demand for long-context modeling in large language models (LLMs) is bottlenecked by the quadratic complexity of the standard self-attention mechanism. The community has proposed sparse attention to mitigate this issue. However, position-aware sparse attention methods rely on static sparse structures that lack adaptability to diverse query contexts, while content-aware sparse attention methods depend on heuristic key-value selection, hindering full differentiability. We introduce a trainable dynamic mask sparse attention mechanism, a method that merges the advantages of both position-aware and content-aware approaches. Dynamic Mask Attention (DMA) achieves this through three key innovations: First, it leverages value vector representations to generate content-aware dynamic masks, enabling the model to adaptively identify and attend to critical information. Second, it computes position-aware sparse weights in a hardware-friendly manner, efficiently skipping unnecessary computational regions. Finally, we demonstrate that the introduced dynamic mask and sparse weights do not obstruct gradients, supporting end-to-end training. We have validated the performance of DMA through comprehensive experiments. A large body of experimental evidence shows that DMA consistently holds a Pareto advantage over state-of-the-art sparse attention baselines in tasks including scaling laws, multi-query associative recall, standard benchmarks, and needle in a haystack tests, while also delivering up to a 10x overall speedup. These results highlight its ability to effectively balance model efficiency with long-context modeling capabilities. Our computational kernel code is now open-source at https://github.com/SmallDoges/flash-dmattn to encourage further research and application by the community.",
+  "cat": "cs.AI",
+  "key": "shi2025trainable"
+ },
+ {
+  "id": "2606.04438",
+  "title": "LoopMoE: Unifying Iterative Computation with Mixture-of-Experts for Language Modeling",
+  "authors": [
+   "Wenkai Chen",
+   "Tianshu Li",
+   "Wenyong Huang",
+   "Yichun Yin",
+   "Lifeng Shang",
+   "Chengwei Qin"
+  ],
+  "date": "2026-06-03",
+  "abstract": "Mixture-of-Experts (MoE) and looped architectures scale models along two orthogonal axes, namely parameter capacity and effective depth. However, mainstream looped architectures rely on dense backbones that couple parameter count with per-token FLOPs, which makes it impossible to isolate the effect of iterative computation under matched budgets. To this end, we present LoopMoE, a looped MoE language model that integrates sparse routing with iterative weight-shared computation through two designs. The first is IterAdaLN, which resolves weight-sharing symmetry via a modulation signal jointly conditioned on the iteration index and the per-token hidden state. The second is a capacity-balancing strategy that recovers the attention-to-FFN active parameter ratio of well-tuned non-looped references. Together, these designs enable the first strictly controlled, head-to-head evaluation of a looped MoE against a Vanilla MoE under identical total parameters, per-token FLOPs, and active sublayer ratios. Across nine downstream benchmarks, LoopMoE's average improvement over its matched vanilla MoE increases from over 1 point at the 3B scale to approximately 3 points at the 9B scale. These results provide initial evidence that the benefits of iterative sparse computation may strengthen with scale, positioning LoopMoE as a promising architecture for scalable looped language models.",
+  "cat": "cs.LG",
+  "key": "chen2026loopmoe"
+ },
+ {
+  "id": "2609.28399",
+  "title": "Memory Attention",
+  "authors": [
+   "Jiale Kang"
+  ],
+  "date": "2026-09-23",
+  "abstract": "Language models typically construct attention values from contextual hidden states, even when some of their content may be reusable across contexts. We investigate whether token-indexed memory can replace the dedicated value projection when complemented by contextual information. We propose Memory Attention (MA), which forms values by combining layer-specific token memory with contextual keys. The memory supplies token-specific representations, while the keys preserve context dependence. At inference, normalization can be folded into the memory tables, reducing value construction to lookup and addition. Token-indexed retrieval also enables CPU offloading with prefetching, reducing GPU parameter storage. Under matched training token budgets and with additional memory parameters, experiments across attention configurations show improved language modeling and average downstream performance.",
+  "cat": "cs.LG",
+  "key": "kang2026memory"
+ },
+ {
+  "id": "2608.09444",
+  "title": "Depth-adaptive Inference of Looped Language Models via Continuous Depth Batching",
+  "authors": [
+   "Kristian Schwethelm",
+   "Daniel Rueckert",
+   "Georgios Kaissis"
+  ],
+  "date": "2026-08-10",
+  "abstract": "A main promise of looped language models is depth-adaptive inference. By looping a block of shared layers a variable number of times, the model can use less compute for \"easy\" tokens and more for \"hard\" ones. However, tokens with different numbers of loops cannot share a uniform forward pass and therefore cannot be handled by standard batching systems such as vLLM. The practical value of depth-adaptive inference thus hinges on whether batching can be made efficient. We introduce the first efficient method for depth-adaptive looped LMs via continuous depth batching (CDB), which forms new batches between loop steps. Our method dynamically schedules looped and non-looped parts of the architecture, manages looped KV-caching, and predicts which tokens will exit the loop in advance so it can prepare batches asynchronously. Experiments on Ouro 1.4B and Huginn 3.5B show that fully looped architectures are best suited to depth-adaptive inference, as large non-looped layers outside the recurrent core (e.g., token embedding, LM head, and unshared transformer blocks) slow down and complicate scheduling. Overall, CDB realizes up to 99% of the estimated maximum speedup available, leaving further gains primarily dependent on model architecture and exit behavior.",
+  "cat": "cs.LG",
+  "key": "schwethelm2026depth"
+ },
+ {
+  "id": "2609.01343",
+  "title": "SMELT: Scaling Laws for Compute-Matched MoE Looped Transformers",
+  "authors": [
+   "Shaowen Wang",
+   "Ge Zhang",
+   "Kairong Luo",
+   "Yuhao Wu",
+   "Shaofan Liu",
+   "Jiaheng Liu",
+   "Wenhao Huang",
+   "Shen Yan",
+   "Jian Li"
+  ],
+  "date": "2026-09-01",
+  "abstract": "Looped Transformers increase effective depth by iterating a shared block of layers, but most evaluations compare at fixed model size, conflating architectural advantage with extra FLOPs. We study looping on Mixture-of-Experts Transformers while closely matching per-token FLOPs, total non-embedding parameters, and KV cache. Through a series of ablations, we arrive at a recipe we call SMELT (Sparse MoE Transformer, middle layers Loop Twice), which loops the middle half of layers twice while matching the unlooped Baseline on all three budgets. We scale SMELT across four sizes up to 54B non-embedding parameters and fit a separate Chinchilla-style scaling law for each architecture. SMELT's loss drops faster with compute, saving 6.8--18.0\\% of training FLOPs on the compute-optimal frontier. The advantage transfers to downstream benchmarks beyond what validation loss predicts, is largest on Code, and grows with sample length and the number of in-context examples. Mechanistic analysis shows that the second visit reduces the attention sink and redirects mass toward content-relevant tokens, an inductive bias that may underlie the observed performance gains. These results show that looping can improve Transformers even under budget matching, offering a practical recipe that turns depth reuse into measurable gains.",
+  "cat": "cs.LG",
+  "key": "wang2026smelt"
+ },
+ {
+  "id": "2612.21489",
+  "title": "Lease: Certified Reuse of Sparse Attention Routes for Long-Context Decoding",
+  "authors": [
+   "Sanjay Desai",
+   "Aditi Joshi",
+   "Nikhil Bansal",
+   "Kavita Sharma",
+   "Shreya Kulkarni"
+  ],
+  "date": "2026-12-14",
+  "abstract": "Chunk-level sparse attention lets each head attend to a few key chunks, but during decoding the router still scores every chunk at every step. Routes change slowly, yet reusing them by query similarity or a fixed interval silently misses chunks that should enter. We present Lease, which leases a route with a few slack chunks and keeps it only while it can prove the route exact. Because prefix keys are frozen during decoding, a chunk's score moves by at most the query's drift times its key norm, and an envelope of these bounds reduces the proof to one comparison per step. When the test fails, norm and low-rank screens find every chunk that can still enter, and rescoring them repairs the route exactly; the same bounds order prefetching from host memory. On Llama-3.1-8B at 128K tokens, Lease reproduces the full router's route in every layer, head, and step, and hence its RULER, NIAH, and LongBench scores, while scoring 4.5% of the chunks; routing becomes $9.1\\times$ faster and decoding $1.28\\times$ faster, against 76.8--94.1% exact routes for heuristic reuse. With the KV cache offloaded, Lease decodes $1.80\\times$ faster than per-step routing.",
+  "cat": "cs.CL",
+  "key": "desai2026lease"
+ },
+ {
+  "id": "2612.21712",
+  "title": "Reusing Sparse Attention Routes Across Depth and Position with Hashed Challengers",
+  "authors": [
+   "Zeyu Zhang",
+   "Wenhao Chen",
+   "Jianping Hao",
+   "Jiacheng Liu",
+   "Yiming Zhao",
+   "Tianyu Wang"
+  ],
+  "date": "2026-12-14",
+  "abstract": "Dynamic sparse attention routes each query block to a few key chunks, and the router recomputes a full query--chunk score matrix at every layer even though routes change little across layers and adjacent query blocks. Reusing a route is cheap; deciding when it is wrong is not, because the chunk that should replace a route member can be any unscored chunk. We present Baton, which relays routes from the previous layer and the previous query block and finds challengers with sign-random-projection sketches: a norm-augmentation turns the routing score into a cosine, and a threshold set by the exactly scored candidates admits every chunk that could enter the route. The new route is the exact top-$k$ over a small candidate set, and we prove that it equals the full route with probability at least $1-k\\,e^{-2Bt^2}$ for $B$ sketch bits and margin $t$. On Qwen2.5-7B with DHSA routing, Baton matches the full route in 99.998% of cells while scoring 11% of chunks per relayed cell, keeps RULER, needle retrieval, and LongBench scores unchanged, and speeds up routing by $1.86\\times$ and time to first token by 12% at 128K tokens; at 32K and below, sketch construction outweighs the savings.",
+  "cat": "cs.CL",
+  "key": "zhang2026reusing"
+ },
+ {
+  "id": "2612.00550",
+  "title": "Native Compressed Attention: Trainable Attention with Non-Uniform KV Compression",
+  "authors": [
+   "Yaosheng Fu"
+  ],
+  "date": "2026-11-30",
+  "abstract": "As agentic workloads demand ever longer contexts, the KV cache has become a major bottleneck in serving, since its memory limits how many requests a GPU can serve and how many earlier prompts stay cached for reuse. Training-free KV compression shrinks the KV cache of an existing model without adapting the model to it, while DeepSeek's Compressed Sparse Attention was introduced in models pretrained with compressed attention. We introduce Native Compressed Attention (NCA), a trainable attention mechanism that enables existing models, through short fine-tuning, to attend over a chunkwise-compressed KV cache in both prefill and decode. Based on the observation that a small subset of KV tokens and attention heads carries most of the measured importance, NCA adopts non-uniform compression in two ways. Across tokens, a learned scorer retains the important tokens of each chunk individually as anchors and merges the remainder into block summaries. Across attention heads, each head receives its own anchor budget according to its measured sensitivity to compression. We apply NCA to three 4B models, Qwen3-4B-Instruct-2507 (full attention), Qwen3.5-4B (hybrid with Gated DeltaNet) and Nemotron-3-Nano-4B (hybrid with Mamba2), with 2,000 training steps and 0.2-1.4% extra parameters each. On average across long-context and long-reasoning benchmarks, NCA achieves scores comparable to the uncompressed model at 4-8x compression on all three models, while substantially outperforming existing KV compression methods in most settings. On Qwen3.5-4B with 4x compression, measured prefill and decode timings yield an estimated throughput gain of up to 3.5x under static batching, combining faster attention with a larger batch in memory.",
+  "cat": "cs.CL",
+  "key": "fu2026native"
+ },
+ {
+  "id": "2610.14754",
+  "title": "GateSight: Recurrent Memory Anticipates Attention Memory for Query-Agnostic KV Eviction in Hybrid LLMs",
+  "authors": [
+   "Junjie Li",
+   "Jiong Lou",
+   "Jie Li"
+  ],
+  "date": "2026-10-10",
+  "abstract": "While hybrid language models improve efficiency by replacing most attention layers with fixed-state Gated DeltaNet (GDN) blocks, their remaining attention key-value (KV) cache still grows linearly, bottlenecking long-context serving. Evicting unimportant KV entries mitigates this bottleneck, yet shared-prefix reuse and long-chain reasoning require estimating importance before future queries or reasoning steps arrive. Designed for full-attention models, existing query-agnostic methods score attention layers in isolation and overlook recurrent GDN signals: training-free heuristics lose semantic salience, while prompt-reconstruction methods incur high overhead and underweight reasoning context. Analyzing leave-one-out continuation utility, we find that recurrent memory anticipates attention needs: native GDN write, decay, and value-norm signals nonlinearly predict future KV utility without positional features. We propose GateSight, which scores KV entries in linear time solely from preceding GDN signals via lightweight, position-free MLPs trained once on generic text. Across 27B and 125B Qwen3.8 hybrids on 262K prefill and 32K reasoning benchmarks, GateSight retains up to 98.8% of full-cache semantic accuracy at a 10% budget, outperforms reconstruction baselines by 6.7-21.8 points on multi-turn QA and math reasoning (reaching 90.6% on AIME24/25), and boosts 260K decoding throughput by 5.2x-12.2x at under 1.4% scoring latency.",
+  "cat": "cs.AI",
+  "key": "li2026gatesight"
+ },
+ {
+  "id": "2612.28608",
+  "title": "How Hybrid Language Models Use Attention and Recurrent State for In-Context Memory",
+  "authors": [
+   "Kirill Dubovikov",
+   "Martin Tak\u00e1\u010d",
+   "Salem Lahlou"
+  ],
+  "date": "2026-12-17",
+  "abstract": "Hybrid language models combine a few softmax-attention layers, which store the context token by token in a KV cache, with many linear-attention layers, which compress it into a fixed-size recurrent state. Prior work suggests that attention supports exact retrieval while the recurrent state carries global properties such as output language, but most studies intervene on the state and a short buffer of recent inputs as a single unit. We intervene on attention and on the recurrent state in 1.3B model series that differ in the number of softmax layers and in open-weight models with 4B to 35B parameters, and separate the state from the buffer in five of them. We find that the division depends on both the model and the content. Adding softmax layers sharply reduces how much a model relies on its recurrent state for specific facts: when a third of the layers use softmax attention but cannot attend to the facts, replacing the state has only 5-15% of its effect in a pure linear-attention model. Where we probe, the facts are still decodable from the linear-attention outputs, but their signal is too weak to have much influence on the answer. In open-weight models, copied facts depend on attention. Instructed output language follows the recurrent state in the instruction-tuned 4B-9B models, and the state and buffer together in a 35B mixture-of-experts model. In 27B models, attention can also carry the instruction, and the influence of the state and buffer fades as the context grows. These results matter for both cache reuse and interpretability. A model whose recurrent state is only partly rebuilt can still retrieve facts while no longer following an earlier instruction about the answer language. Two simple interventions, zeroing the state and buffer together and adding random noise, can misrepresent what each memory system holds, so we recommend replacing states with ones from real contexts.",
+  "cat": "cs.CL",
+  "key": "dubovikov2026how"
+ },
+ {
+  "id": "2410.07348",
+  "title": "MoE++: Accelerating Mixture-of-Experts Methods with Zero-Computation Experts",
+  "authors": [
+   "Peng Jin",
+   "Bo Zhu",
+   "Li Yuan",
+   "Shuicheng Yan"
+  ],
+  "date": "2024-10-09",
+  "abstract": "In this work, we aim to simultaneously enhance the effectiveness and efficiency of Mixture-of-Experts (MoE) methods. To achieve this, we propose MoE++, a general and heterogeneous MoE framework that integrates both Feed-Forward Network~(FFN) and zero-computation experts. Specifically, we introduce three types of zero-computation experts: the zero expert, copy expert, and constant expert, which correspond to discard, skip, and replace operations, respectively. This design offers three key advantages: (i) Low Computing Overhead: Unlike the uniform mixing mechanism for all tokens within vanilla MoE, MoE++ allows each token to engage with a dynamic number of FFNs, be adjusted by constant vectors, or even skip the MoE layer entirely. (ii) High Performance: By enabling simple tokens to utilize fewer FFN experts, MoE++ allows more experts to focus on challenging tokens, thereby unlocking greater performance potential than vanilla MoE. (iii) Deployment Friendly: Given that zero-computation experts have negligible parameters, we can deploy all zero-computation experts on each GPU, eliminating the significant communication overhead and expert load imbalance associated with FFN experts distributed across different GPUs. Moreover, we leverage gating residuals, enabling each token to consider the pathway taken in the previous layer when selecting the appropriate experts. Extensive experimental results demonstrate that MoE++ achieves better performance while delivering 1.1-2.1x expert forward throughput compared to a vanilla MoE model of the same size, which lays a solid foundation for developing advanced and efficient MoE-related models.",
+  "cat": "cs.LG",
+  "key": "jin2024moe"
+ },
+ {
+  "id": "2601.00671",
+  "title": "Fast-weight Product Key Memory",
+  "authors": [
+   "Tianyu Zhao",
+   "Llion Jones"
+  ],
+  "date": "2026-01-02",
+  "abstract": "Sequence modeling layers in modern language models typically face a trade-off between storage capacity and computational efficiency. While softmax attention offers unbounded storage at prohibitive quadratic cost, linear variants are more efficient but suffer from limited, fixed-size storage. We introduce Fast-weight Product Key Memory (FwPKM), a sparse fast-weight memory layer that resolves this tension. FwPKM updates sparsely activated parameters at both training and inference time using chunk-level gradient descent on a local memory-rewrite objective. This performs Test-Time Training (TTT)-style gradient updates on activated slots in a sparse memory, enabling rapid memorization and retrieval of many new key-value associations while keeping per-token compute low and fixed. Experiments show that FwPKM functions as an effective episodic memory that complements the semantic memory of standard modules, yielding significant perplexity reductions on long-context datasets. Notably, in Needle-in-a-Haystack evaluations, FwPKM generalizes to 128K-token contexts despite being trained on only 4K-token sequences.",
+  "cat": "cs.CL",
+  "key": "zhao2026fast"
+ },
+ {
+  "id": "2511.11571",
+  "title": "Optimizing Mixture of Block Attention",
+  "authors": [
+   "Guangxuan Xiao",
+   "Junxian Guo",
+   "Kasra Mazaheri",
+   "Song Han"
+  ],
+  "date": "2025-11-14",
+  "abstract": "Mixture of Block Attention (MoBA) (Lu et al., 2025) is a promising building block for efficiently processing long contexts in LLMs by enabling queries to sparsely attend to a small subset of key-value blocks, drastically reducing computational cost. However, the design principles governing MoBA's performance are poorly understood, and it lacks an efficient GPU implementation, hindering its practical adoption. In this paper, we first develop a statistical model to analyze MoBA's underlying mechanics. Our model reveals that performance critically depends on the router's ability to accurately distinguish relevant from irrelevant blocks based on query-key affinities. We derive a signal-to-noise ratio that formally connects architectural parameters to this retrieval accuracy. Guided by our analysis, we identify two key pathways for improvement: using smaller block sizes and applying a short convolution on keys to cluster relevant signals, which enhances routing accuracy. While theoretically better, small block sizes are inefficient on GPUs. To bridge this gap, we introduce FlashMoBA, a hardware-aware CUDA kernel that enables efficient MoBA execution even with the small block sizes our theory recommends. We validate our insights by training LLMs from scratch, showing that our improved MoBA models match the performance of dense attention baselines. FlashMoBA achieves up to 14.7x speedup over FlashAttention-2 for small blocks, making our theoretically-grounded improvements practical. Code is available at: https://github.com/mit-han-lab/flash-moba.",
+  "cat": "cs.LG",
+  "key": "xiao2025optimizing"
+ },
+ {
+  "id": "2607.02980",
+  "title": "Hierarchical Sparse Attention Done Right: Toward Infinite Context Modeling",
+  "authors": [
+   "Xiang Hu",
+   "Xinyu Wei",
+   "Hao Gu",
+   "Minshen Zhang",
+   "Tian Liang",
+   "Huayang Li",
+   "Lei Zhu",
+   "Yan Wang",
+   "Sirui Han",
+   "Yushi Bai",
+   "Kewei Tu",
+   "Haitao Mi",
+   "Leo Liang"
+  ],
+  "date": "2026-07-03",
+  "abstract": "Scaling modern large language models (LLMs) to long contexts is limited by the quadratic computation cost, and poor length extrapolation of dense attention. Chunk-wise sparse attention offers a promising alternative, but all existing methods fall short of full attention because of their inaccurate chunk selection. We propose Hierarchical Landmark Sparse (HiLS) Attention, a chunk-wise sparse attention mechanism that learns chunk selection end-to-end under the language-modeling (LM) loss. HiLS factorizes attention hierarchically: each query performs attention independently with each retrieved chunk to extract chunk-specific information, and the resulting outputs are fused according to chunk retrieval scores. By incorporating retrieval scores into the forward attention computation, HiLS optimizes them directly with the LM loss, enabling end-to-end retrieval learning and native sparse training. Experimental results show that HiLS-Attention achieves performance comparable to, and in some cases better than, full attention at in-domain context lengths. Meanwhile, HiLS-Attention extrapolates more than $64\\times$ the training context length with 90% retrieval accuracy, far beyond full attention. Moreover, existing full-attention models can be converted to HiLS-Attention with lightweight continued pretraining, preserving in-domain performance while acquiring ultra-long-context extrapolation. Together with its sparse KV access and computation, HiLS-Attention breaks the usual efficiency-performance trade-off, enabling long-context LLMs that are both more efficient and more effective on general long-context tasks than their full-attention counterparts.",
+  "cat": "cs.CL",
+  "key": "hu2026hierarchical"
+ },
+ {
+  "id": "2609.26368",
+  "title": "HySparse2: Hybrid Sparse Attention with Two-Level KV Sharing",
+  "authors": [
+   "Jianyu Wei",
+   "Yizhao Gao",
+   "Qihao Zhang",
+   "Shimao Chen",
+   "Zhengju Tang",
+   "Yu Cheng",
+   "Shengjie Zhou",
+   "Zihan Jiang",
+   "Yifan Song",
+   "Hailin Zhang",
+   "Liang Zhao",
+   "Bo Yang",
+   "Gang Wang",
+   "Shijie Cao",
+   "Fuli Luo"
+  ],
+  "date": "2026-09-22",
+  "abstract": "Long-horizon and multi-turn agents typically generate short actions and process long observations from tools and environments. This growing context demands efficient prefill, compact KV-cache storage, and accurate long-context retrieval. To meet these demands, we introduce HySparse2, a hybrid sparse attention architecture with two-level KV sharing. At the outer level, KV Bridging adopts a YOCO-style self-decoder and cross-decoder structure, but bridges only full-attention layers. The self-decoder uses hybrid sliding-window attention (SWA), while the cross-decoder uses hybrid sparse attention. The KV caches for full-attention layers in the cross-decoder are generated from the hidden states of full-attention layers in the self-decoder. At the inner level, HySparse2 retains HySparse's core KV Reuse design with two refinements. First, it replaces block-level sparsity with token-level sparsity for finer long-context retrieval. Second, it removes the separate SWA branch from sparse layers and instead forces a sliding window of recent tokens into the sparse selection. This two-level KV sharing allows all cross-decoder KV caches to be constructed from self-decoder hidden states. Prefill can therefore exit after the self-decoder, skipping all cross-decoder layers. On an 80B-A3B MoE model, HySparse2 outperforms HySparse and Hybrid SWA on long-context retrieval and multi-turn agentic tasks, while substantially reducing prefill computation and KV-cache storage.",
+  "cat": "cs.CL",
+  "key": "wei2026hysparse"
+ },
+ {
+  "id": "2609.18176",
+  "title": "MoRE: Mixture of Reused Experts",
+  "authors": [
+   "Eric S. Qiu",
+   "Utku Umur Acikalin",
+   "Justin Lovelace",
+   "Christian Belardi",
+   "Arjun B. Mulchandani",
+   "Carla P. Gomes",
+   "Kilian Q. Weinberger"
+  ],
+  "date": "2026-09-16",
+  "abstract": "Mixture-of-Experts (MoE) architectures decouple model capacity from computational cost, yet incur high memory footprints as parameters grow linearly with the number of experts. Recurrent Transformers achieve parameter efficiency by reusing layer weights, but typically lack the capacity for competitive language modeling. We propose Mixture of Reused Experts (MoRE), a hybrid that shares expert pools across groups of adjacent layers. Each layer retains its own router but selects from a larger shared pool, expanding the diversity of routing combinations without additional parameters. To enable shared experts to distinguish between layers, we introduce lightweight learnable depth embeddings that condition each layer's input before routing. Experiments across three model scales (114M-1.15B parameters) show that MoRE consistently achieves lower perplexity and stronger downstream performance than standard MoEs and state-of-the-art weight-sharing architectures at matched compute and parameter budgets, with only minimal modifications to existing MoE implementations.",
+  "cat": "cs.LG",
+  "key": "qiu2026more"
+ },
+ {
+  "id": "2609.31093",
+  "title": "Block Sparse Attention with Log-Linear Complexity",
+  "authors": [
+   "Bohao Tang",
+   "Zhen Qin",
+   "Yuqi Pan",
+   "Zheng Li",
+   "Pengfei Liu"
+  ],
+  "date": "2026-09-25",
+  "abstract": "Scaling language models to long contexts is limited by the quadratic cost of self-attention. Block sparse attention offers an efficient alternative, but selecting the retained blocks remains a bottleneck. Conventional block selection requires scoring all query-block pairs and therefore remains quadratic in sequence length. To address this issue, we propose PISA, a block-sparse attention mechanism that employs a pyramid Top-$K$ selection strategy. The main idea is to gradually narrow down the candidates across different levels, making it more efficient to find the most relevant keys. Specifically, we construct a coarse-to-fine hierarchy of keys and perform selection from the coarsest level. At each level, LogSumExp scoring is applied to a bounded candidate set to select candidates for the next finer level, continuing until the finest level is reached. Through pooling, we construct $O(\\log N)$ levels of keys, yielding an overall complexity of $O(N\\log N)$, where $N$ denotes the sequence length. We develop hardware-aware Triton kernels for both training and inference, fusing hierarchical routing and LogSumExp scoring without materializing the query-key score matrix. We further evaluate our method on language modeling tasks. Compared with the baseline, our method achieves comparable performance on benchmarks such as commonsense reasoning while delivering better results on retrieval tasks.",
+  "cat": "cs.LG",
+  "key": "tang2026block"
+ },
+ {
+  "id": "2510.13602",
+  "title": "NOSA: Native and Offloadable Sparse Attention",
+  "authors": [
+   "Yuxiang Huang",
+   "Pengjie Wang",
+   "Jicheng Han",
+   "Weilin Zhao",
+   "Zhou Su",
+   "Ao Sun",
+   "Hongya Lyu",
+   "Hengyu Zhao",
+   "Yudong Wang",
+   "Chaojun Xiao",
+   "Xu Han",
+   "Zhiyuan Liu"
+  ],
+  "date": "2025-10-15",
+  "abstract": "Decoding throughput improvements from larger inference batches are limited by GPU memory, which is largely consumed by the key-value (KV) cache. Prior training-free KV cache offloading alleviates this by keeping redundant context on the CPU and fetching only a sparse subset for attention, but it often degrades long-generation quality due to training-inference mismatch on sparse patterns. Meanwhile, trainable sparse attention is incompatible with efficient offloading, as unconstrained KV accesses may force large CPU-to-GPU transfers and erase throughput gains. To this end, we propose NOSA, a trainable sparse attention mechanism natively designed for KV cache offloading. NOSA explicitly constrains the volume of CPU-GPU KV transfers, thereby achieving low communication overhead and high decoding throughput. We further build NOSI, a KV cache offloading inference system that fully unlocks NOSA's efficiency. Empirical results on 1,3,8B LLMs demonstrate that NOSA outperforms KV cache offloading baselines on general, long-input, and long-generation tasks, while boosting decoding throughput by up to 5.04x, 1.92x, and 1.83x over FullAttn, InfLLMv2, and ShadowKV, respectively. We release our code at https://github.com/thunlp/NOSA.",
+  "cat": "cs.CL",
+  "key": "huang2025nosa"
+ },
+ {
+  "id": "2609.20734",
+  "title": "On-Demand Attention: Language Models Know When to Recall",
+  "authors": [
+   "Haibo Feng",
+   "Ruiqi Liang",
+   "Dongyang Jin",
+   "Hanyang Peng",
+   "Shiqi Yu"
+  ],
+  "date": "2026-09-17",
+  "abstract": "Reasoning and agentic workloads increasingly demand efficient long-context inference. Yet full-attention decoding reads the growing history at every step, although the benefit of global access varies across prediction positions. We find that, before global attention is computed for the current step, the decoding states available after local computation in frozen pretrained models already contain information predictive of its benefit over local attention. Building on this finding, we introduce On-Demand Attention (ODA), a local-first decoding method: after local computation, a lightweight recall head decides whether to recompute the current step with global attention. ODA trains only the recall head with modest data and compute budgets, leaving pretrained weights unchanged and retaining the complete historical KV cache so that information skipped at one step remains available for later access. Experiments across model scales and families, including hybrid attention backbones, show that ODA recovers most of the performance lost under local attention while substantially reducing the frequency of global attention. Controlled long-context measurements in vLLM further show that GPU-side conditional execution translates fewer global reads into practical decoding speedups over full attention. These findings show that pretrained decoding states can support both token prediction and decisions about accessing distant information, allowing models to allocate global computation as needed during decoding.",
+  "cat": "cs.CL",
+  "key": "feng2026demand"
+ },
+ {
+  "id": "2609.40316",
+  "title": "Scaling Laws for Looped Mixture of Experts",
+  "authors": [
+   "Yanbei Chen",
+   "Anirudh Goyal",
+   "Raghuraman Krishnamoorthi"
+  ],
+  "date": "2026-09-30",
+  "abstract": "Looped transformers and Mixture-of-Experts (MoE) offer complementary routes to efficient scaling: recurrence increases computational depth at fixed parameters, while MoE sparsity expands total capacity at fixed active compute. Yet existing scaling laws model recurrence or sparsity in isolation. In this work, we introduce Loop Scaling Laws, the first scaling law to jointly model recurrence and sparsity alongside model size and data. At its core is a bounded, sparsity-conditional recurrence mapping that characterizes the effective-parameter gain from looping and how sparsity raises this gain. The laws predict the held-out loss of looped models more accurately than prior alternatives, and recover the standard dense and MoE scaling laws as special cases. Beyond prediction, the fitted laws provide a principled foundation for designing looped MoE models under compute and memory constraints. Downstream evaluations further demonstrate the complementary benefits of the two axes: sparsity delivers ~3x active-parameter efficiency, recurrence yields ~2x total-parameter efficiency on reasoning, and joint scaling further advances the performance frontier. As a practical extension, we show these gains hold at trillion-token scale: at matched training compute, a looped MoE with law-derived recurrence matches a ~2x larger non-looped MoE on the reasoning benchmarks, while enabling test-time scaling through recurrence.",
+  "cat": "cs.LG",
+  "key": "chen2026scaling"
+ },
+ {
+  "id": "2606.15378",
+  "title": "Rethinking the Role of Efficient Attention in Hybrid Architectures",
+  "authors": [
+   "Ziqing Qiao",
+   "Yinuo Xu",
+   "Chaojun Xiao",
+   "Zhou Su",
+   "Zihan Zhou",
+   "Yingfa Chen",
+   "Xiaoyue Xu",
+   "Xu Han",
+   "Zhiyuan Liu"
+  ],
+  "date": "2026-06-13",
+  "abstract": "Modern language models increasingly adopt hybrid architectures that combine full attention with efficient attention modules, such as sliding-window attention (SWA) and recurrent sequence mixers. However, how these efficient modules shape model capabilities remains poorly understood. To address this gap, we conduct a systematic analysis across hybrid architectures from three perspectives: scaling behavior, mechanism analysis, and architecture design. First, from a scaling perspective, we find that efficient-attention design primarily affects how fast long-context capability emerges, while different hybrids eventually converge to comparable long-context performance under sufficient training. Second, mechanistically, we show that long-range retrieval is mainly carried by full attention, whereas efficient attention shapes its optimization trajectory. This explains a counter-intuitive phenomenon we call Large-Window Laziness: larger SWA windows can delay the formation of retrieval heads in full-attention layers. Third, guided by this mechanism, we show that applying NoPE to only the full-attention layers of a small-window SWA hybrid substantially improves long-context performance with negligible impact on short-context performance.",
+  "cat": "cs.CL",
+  "key": "qiao2026rethinking"
+ },
+ {
+  "id": "2610.16233",
+  "title": "Learning Rules, Memorizing Facts: An Information-Theoretic View of Hallucination",
+  "authors": [
+   "Gengze Xu",
+   "Anxin Guo",
+   "Yifei Hu",
+   "Xiangyu Wu",
+   "Yong Liu",
+   "Ziqiao Wang"
+  ],
+  "date": "2026-10-12",
+  "abstract": "Understanding the relationship between generalization and hallucination requires clarifying the role of memorization. We study this relationship from an information-theoretic perspective through a Selector-Density Conditional Mutual Information (CMI) framework. In the sparse random-fact limit, a uniformly bounded information budget per fact forces a nonvanishing false-positive rate at recall bounded away from zero, even when all facts are observed during training. In a rules-and-facts setting, we decompose model-data mutual information into rule learning, atomic-fact memory, and excess memorization, revealing competition between rule learning and factual memory even without excess memorization. A joint budget bound quantifies the resulting constraint on atomic hallucination under perfect atomic recall. Moreover, an additive Gaussian model shows that maintaining high recall for atomic and composite facts incurs false positives even under optimal data mixing. Finally, controlled relational experiments hint how training exposure, rule complexity, and model capacity shape these trade-offs.",
+  "cat": "cs.IT",
+  "key": "xu2026learning"
+ },
+ {
+  "id": "2609.33051",
+  "title": "SketchSSM: Write to the Full State, Read from a Compact Sketch",
+  "authors": [
+   "Omin Kwon",
+   "JoongWon Shin",
+   "Minseo Kim",
+   "Kurt Keutzer",
+   "Sehoon Kim",
+   "Jae W. Lee"
+  ],
+  "date": "2026-09-27",
+  "abstract": "Hybrid-attention models replace most softmax attention layers with linear attention, reducing KV-cache growth and enabling larger decode batches where recurrent-state access becomes a major bottleneck. ReplaySSM amortizes state updates by buffering keys and values, but each new query still requires a full-state read even though the state remains unchanged between state updates. We observe that low-rank state-weighted query approximation accurately preserves state-read outputs. Although future queries are unknown, the basis vectors used to approximate them can be fixed offline. Based on this observation, we introduce SketchSSM, which preserves full-state updates while approximating reads. At each state update, SketchSSM reads the full state once to precompute outputs for these basis vectors, storing them in a compact sketch. Each subsequent decode step combines the sketch vectors with query-dependent coefficients to reconstruct the output without a full-state read. Across four Mamba-2-, GDN-, and KDA-based models, SketchSSM at a mean sketch rank of 8 reduces state-access traffic by approximately 10$\\times$ while matching the average accuracy of the FP32 full-state baseline across four decode benchmarks, and preserves recall on four RULER retrieval tasks. At this rank on one NVIDIA B300, linear-attention kernel speedups over the Standard vLLM baseline reach 7.30$\\times$, 5.02$\\times$, and 5.24$\\times$ for Mamba-2, GDN, and KDA, respectively, with up to 2.77$\\times$ higher decode throughput on Nemotron 3 Super.",
+  "cat": "cs.LG",
+  "key": "kwon2026sketchssm"
+ },
+ {
+  "id": "2610.25425",
+  "title": "Mixture-of-Memories: Low-Overhead Language Modeling with Modular Knowledge Injection",
+  "authors": [
+   "Yifan Lu",
+   "Rubin Wei",
+   "Ziyun Zou",
+   "Junhong Liang",
+   "Haolin Yang",
+   "Xinlin Zhuang",
+   "Abhijit Das",
+   "Adinath Madhavrao Dukre",
+   "Shadab Khan",
+   "Zhouhan Lin",
+   "Imran Razzak"
+  ],
+  "date": "2026-10-18",
+  "abstract": "Large language models store substantial factual knowledge in their parameters, yet this knowledge is difficult to control, update, and reliably elicit at inference time. Existing memory-augmented approaches typically rely on a single auxiliary mechanism, such as retrieval, parameter updates, or neural memory, and therefore apply the same form of correction to tokens with very different knowledge demands. We propose Mixture-of-Memories (MoM), a memory-augmented language modeling framework that separates routed neural memory from writable factual memory. MoM combines a frozen base LM with two neural memory experts: a latent memory that provides low-latency hidden-state corrections and a lexical memory that provides a token-space knowledge pathway. A lightweight Budget Router sets per-token mixture weights from uncertainty and disagreement features, replacing the fixed interpolation of prior memory modules. For post-hoc updates, an external explicit memory stays outside the router, because a router trained before facts are written learns to down-weight it; new facts are appended without retraining any component and used only when an answer-level gate accepts the retrieved fact. Experiments across language modeling, factual QA, update analysis, and efficiency show that MoM improves both predictive accuracy and updateability while retaining low inference overhead.",
+  "cat": "cs.CL",
+  "key": "lu2026mixture"
+ },
+ {
+  "id": "2611.07552",
+  "title": "SPARE: State-Aware Recurrent Memory Compression for Efficient Hybrid Language Models",
+  "authors": [
+   "Ke Wan",
+   "Zaiyi Zheng",
+   "Chen Chen"
+  ],
+  "date": "2026-11-05",
+  "abstract": "Modern hybrid language models increasingly incorporate recurrent architectures, including gated linear attention and selective state-space models, to improve inference efficiency. While these architectures summarize historical information in fixed-size states, recurrent memory often exhibits substantial low-rank redundancy, offering opportunities for further compression. To exploit this redundancy, we introduce SPARE (State Projection for Accelerated Recurrent Execution), a training-free framework that compresses recurrent memory into fixed low-dimensional subspaces. SPARE constructs these subspaces through principal component analysis of recurrent-state statistics and supports rank allocation across layers and heads. Crucially, SPARE maintains and updates recurrent states directly in the compact space, enabling efficient recurrent reads and writes without online decomposition or dense-state reconstruction. This design reduces both recurrent-state memory traffic and per-request storage, improving decoding efficiency and supporting higher inference concurrency. Across two hybrid language models, OLMo Hybrid 7B and Granite 4.0 H-Small, SPARE achieves 4-fold recurrent-state compression and up to 2.00x peak full-model decoding throughput, while preserving or improving six-task average retrieval accuracy with its quality-oriented configuration.",
+  "cat": "cs.CL",
+  "key": "wan2026spare"
+ },
+ {
+  "id": "2606.08327",
+  "title": "Chiaroscuro Attention: Spending Compute in the Dark",
+  "authors": [
+   "Prateek Kumar Sikdar"
+  ],
+  "date": "2026-06-06",
+  "abstract": "We introduce CHIAR-Former (CHIAroscuro Attention-based tRansFormer), an efficient transformer that routes each token to either DCT spectral mixing (O(d log d), sub-quadratic) or full self-attention (O(n^2 d), quadratic in sequence length n) based on per-token spectral entropy H(x) in [0,1], which measures the frequency-domain complexity of each token embedding x. We make three contributions: (1) we discover routing collapse -- a three-operator system collapses to DCT+Attention, revealing the optimal operator subset; (2) we propose a learned task-level MetaRouter g = sigma(Linear(x-bar)) in [0,1], where x-bar is the batch-mean embedding and g soft-blends spectral and identity paths end-to-end; and (3) we demonstrate 35-40% FLOP reduction at 400M parameters with a 3.93 PPL cost on WikiText-103 (Test PPL 27.51 vs. 23.58). Under mixed-dataset training, CHIAR-Former dramatically outperforms full attention on small corpora, confirming the regularisation value of spectral mixing. The MetaRouter stabilises at g ~ 0.22, indicating that at scale the model reaches a robust compute-quality equilibrium: attention layers absorb representational complexity while spectral preprocessing efficiently anchors low-frequency structure.",
+  "cat": "cs.CL",
+  "key": "sikdar2026chiaroscuro"
+ },
+ {
+  "id": "2512.22562",
+  "title": "Learning When Not to Attend Globally",
+  "authors": [
+   "Xuan Luo",
+   "Kailai Zhang",
+   "Xifeng Yan"
+  ],
+  "date": "2025-12-27",
+  "abstract": "When reading books, humans focus primarily on the current page, flipping back to recap prior context only when necessary. Similarly, we demonstrate that Large Language Models (LLMs) can learn to dynamically determine when to attend to global context. We propose All-or-Here Attention (AHA), which utilizes a binary router per attention head to dynamically toggle between full attention and local sliding window attention for each token. Our results indicate that with a window size of 256 tokens, up to 93\\% of the original full attention operations can be replaced by sliding window attention without performance loss. Furthermore, by evaluating AHA across various window sizes, we identify a long-tail distribution in context dependency, where the necessity for full attention decays rapidly as the local window expands. By decoupling local processing from global access, AHA reveals that full attention is largely redundant, and that efficient inference requires only on-demand access to the global context.",
+  "cat": "cs.CL",
+  "key": "luo2025learning"
+ },
+ {
+  "id": "2412.09764",
+  "title": "Memory Layers at Scale",
+  "authors": [
+   "Vincent-Pierre Berges",
+   "Barlas O\u011fuz",
+   "Daniel Haziza",
+   "Wen-tau Yih",
+   "Luke Zettlemoyer",
+   "Gargi Ghosh"
+  ],
+  "date": "2024-12-12",
+  "abstract": "Memory layers use a trainable key-value lookup mechanism to add extra parameters to a model without increasing FLOPs. Conceptually, sparsely activated memory layers complement compute-heavy dense feed-forward layers, providing dedicated capacity to store and retrieve information cheaply. This work takes memory layers beyond proof-of-concept, proving their utility at contemporary scale. On downstream tasks, language models augmented with our improved memory layer outperform dense models with more than twice the computation budget, as well as mixture-of-expert models when matched for both compute and parameters. We find gains are especially pronounced for factual tasks. We provide a fully parallelizable memory layer implementation, demonstrating scaling laws with up to 128B memory parameters, pretrained to 1 trillion tokens, comparing to base models with up to 8B parameters.",
+  "cat": "cs.CL",
+  "key": "berges2024memory"
+ },
+ {
+  "id": "2603.26380",
+  "title": "Switch Attention: Towards Dynamic and Fine-grained Hybrid Transformers",
+  "authors": [
+   "Yusheng Zhao",
+   "Hourun Li",
+   "Bohan Wu",
+   "Yichun Yin",
+   "Lifeng Shang",
+   "Jingyang Yuan",
+   "Meng Zhang",
+   "Ming Zhang"
+  ],
+  "date": "2026-03-27",
+  "abstract": "The attention mechanism has been the core component in modern transformer architectures. However, the computation of standard full attention scales quadratically with the sequence length, serving as a major bottleneck in long-context language modeling. Sliding window attention restricts the context length for better efficiency at the cost of narrower receptive fields. While existing efforts attempt to take the benefits from both sides by building hybrid models, they often resort to static, heuristically designed alternating patterns that limit efficient allocation of computation in various scenarios. In this paper, we propose Switch Attention (SwiAttn), a novel hybrid transformer that enables dynamic and fine-grained routing between full attention and sliding window attention. For each token at each transformer layer, SwiAttn dynamically routes the computation to either a full-attention branch for global information aggregation or a sliding-window branch for efficient local pattern matching. An adaptive regularization objective is designed to encourage the model towards efficiency. Moreover, we adopt continual pretraining to optimize the model, transferring the full attention architecture to the hybrid one. Extensive experiments are conducted on twenty-three benchmark datasets across both regular (4K) and long (32K) context lengths, demonstrating the effectiveness of the proposed method.",
+  "cat": "cs.CL",
+  "key": "zhao2026switch"
+ },
+ {
+  "id": "2604.24432",
+  "title": "Kwai Summary Attention Technical Report",
+  "authors": [
+   "Chenglong Chu",
+   "Guorui Zhou",
+   "Guowang Zhang",
+   "Han Li",
+   "Hao Peng",
+   "Hongtao Cheng",
+   "Hui Wang",
+   "Jian Liang",
+   "Jiangxia Cao",
+   "Kun Gai",
+   "Lingzhi Zhou",
+   "Lu Ren",
+   "Qi Zhang",
+   "Ruiming Tang",
+   "Ruitao Wang",
+   "Xinchen Luo",
+   "Yi Su",
+   "Zhiyuan Liang",
+   "Ziqi Wang",
+   "Boyang Ding",
+   "Chengru Song",
+   "Dunju Zang",
+   "Jiao Ou",
+   "Jiaxin Deng",
+   "Jijun Shi",
+   "Jinghao Zhang",
+   "Junmin Chen",
+   "Lejian Ren",
+   "Minxuan Lv",
+   "Qianqian Wang",
+   "Qigen Hu",
+   "Shiyao Wang",
+   "Siyang Mao",
+   "Tao Wang",
+   "Xingmei Wang",
+   "Zhixin Ling",
+   "Ziming Li",
+   "Zixing Zhang"
+  ],
+  "date": "2026-04-27",
+  "abstract": "Long-context ability, has become one of the most important iteration direction of next-generation Large Language Models, particularly in semantic understanding/reasoning, code agentic intelligence and recommendation system. However, the standard softmax attention exhibits quadratic time complexity with respect to sequence length. As the sequence length increases, this incurs substantial overhead in long-context settings, leading the training and inference costs of extremely long sequences deteriorate rapidly. Existing solutions mitigate this issue through two technique routings: i) Reducing the KV cache per layer, such as from the head-level compression GQA, and the embedding dimension-level compression MLA, but the KV cache remains linearly dependent on the sequence length at a 1:1 ratio. ii) Interleaving with KV Cache friendly architecture, such as local attention SWA, linear kernel GDN, but often involve trade-offs among KV Cache and long-context modeling effectiveness. Besides the two technique routings, we argue that there exists an intermediate path not well explored: {Maintaining a linear relationship between the KV cache and sequence length, but performing semantic-level compression through a specific ratio $k$}. This $O(n/k)$ path does not pursue a ``minimum KV cache'', but rather trades acceptable memory costs for complete, referential, and interpretable retention of long distant dependency. Motivated by this, we propose Kwai Summary Attention (KSA), a novel attention mechanism that reduces sequence modeling cost by compressing historical contexts into learnable summary tokens.",
+  "cat": "cs.CL",
+  "key": "chu2026kwai"
+ },
+ {
+  "id": "2603.17484",
+  "title": "Learning When to Attend: Conditional Memory Access for Long-Context LLMs",
+  "authors": [
+   "Sakshi Choudhary",
+   "Aditya Chattopadhyay",
+   "Luca Zancato",
+   "Elvis Nunez",
+   "Matthew Trager",
+   "Wei Xia",
+   "Stefano Soatto"
+  ],
+  "date": "2026-03-18",
+  "abstract": "Language models struggle to generalize beyond pretraining context lengths, limiting long-horizon reasoning and retrieval. Continued pretraining on long-context data can help but is expensive due to the quadratic scaling of Attention. We observe that most tokens do not require (Global) Attention over the entire sequence and can rely on local context. Based on this, we propose L2A (Learning To Attend), a layer that enables conditional (token-wise) long-range memory access by deciding when to invoke global attention. We evaluate L2A on Qwen 2.5 and Qwen 3 models, extending their effective context length from 32K to 128K tokens. L2A matches the performance of standard long-context training to within 3\\% while skipping Global Attention for $\\sim$80\\% of tokens, outperforming prior baselines. We also design custom Triton kernels to efficiently implement this token-wise conditional Attention on GPUs, achieving up to $\\sim$2$\\times$ improvements in training throughput and time-to-first-token over FlashAttention. Moreover, L2A enables post-training pruning of highly sparse Global Attention layers, reducing KV cache memory by up to 50\\% with negligible performance loss. Our code is released under Apache 2.0 at https://github.com/awslabs/hybrid-model-factory/tree/main/examples/research/L2A.",
+  "cat": "cs.CL",
+  "key": "choudhary2026learning"
+ },
+ {
+  "id": "2605.09165",
+  "title": "Sparse Layers are Critical to Scaling Looped Language Models",
+  "authors": [
+   "Ryan Lee",
+   "Jacob Biloki",
+   "Edward J. Hu",
+   "Jonathan May"
+  ],
+  "date": "2026-05-09",
+  "abstract": "Looped language models repeat a set of transformer layers through depth, reducing memory costs and providing natural early-exit points at loop boundaries. However, looped models do not scale as favorably as standard transformers with unique layers. We compare standard and Mixture-of-Experts (MoE) transformers, with and without looping, and find two main results. First, we find Looped-MoE models scale better than the standard baseline while dense looped models do not. We trace this to routing divergence between loops: in Looped-MoE models, different experts are activated on each pass through the same shared layers, recovering expressivity without additional parameters. Our second finding is that looped models have better compute-quality trade-offs with early exits than standard models. Because each loop ends with the same layers that produce the final output, loop boundaries are superior exit points, as confirmed by earlier output convergence at these points. In sum, we provide a clear direction for scaling looped models: a Looped-MoE model with early exits can not only beat standard transformers at scale, but also enable significant memory and inference savings with minimal degradation in quality.",
+  "cat": "cs.LG",
+  "key": "lee2026sparse"
+ },
+ {
+  "id": "2605.22791",
+  "title": "Gated DeltaNet-2: Decoupling Erase and Write in Linear Attention",
+  "authors": [
+   "Ali Hatamizadeh",
+   "Yejin Choi",
+   "Jan Kautz"
+  ],
+  "date": "2026-05-21",
+  "abstract": "Linear attention replaces the unbounded cache of softmax attention with a fixed-size recurrent state, reducing sequence mixing to linear time and decoding to constant memory. The hard part is not just what to forget, but how to edit this compressed memory without scrambling existing associations. Delta-rule models subtract the current read before writing a new value, and Kimi Delta Attention (KDA) sharpens forgetting with channel-wise decay. But the active edit still uses a single scalar gate to control two different things: how much old content to erase on the key side and how much new content to commit on the value side. We introduce Gated DeltaNet-2, which generalizes both Gated DeltaNet and KDA by inheriting adaptive forgetting and channel-wise decay while addressing their shared limitation, the scalar tie between erasing and writing. Gated Delta Rule-2 separates these roles with a channel-wise erase gate b_t and a channel-wise write gate w_t, reducing to KDA when both gates collapse to the same scalar and to Gated DeltaNet when the decay also collapses. We derive a fast-weight update view, a chunkwise WY algorithm with channel-wise decay absorbed into asymmetric erase factors, and a gate-aware backward pass that preserves efficient parallel training. At 1.3B parameters trained on 100B FineWeb-Edu tokens, Gated DeltaNet-2 achieves the strongest overall results among Mamba-2, Gated DeltaNet, KDA, and Mamba-3 variants across language modeling, commonsense reasoning, and retrieval. Its advantage is most pronounced on long-context RULER needle-in-a-haystack benchmarks, where it improves the evaluated multi-key retrieval setting and remains strong in both recurrent and hybrid settings. Code is available at https://github.com/NVlabs/GatedDeltaNet-2.",
+  "cat": "cs.AI",
+  "key": "hatamizadeh2026gated"
+ },
+ {
+  "id": "2611.33896",
+  "title": "Looped Models are Fast Multi-Token Predictors",
+  "authors": [
+   "Ayhan Suleymanzade",
+   "Sean McLeish",
+   "Sehoon Kim",
+   "Jinwoo Kim",
+   "Antoine Bosselut"
+  ],
+  "date": "2026-11-25",
+  "abstract": "Looped language models can adapt computation for predicting a token without a proportional rescaling in unique model parameters by adjusting the number of loops. This property has been used for self-speculative decoding, taking shallow loops as fast drafters and deep loops as verifiers, which is effective since drafting still uses full parameters. In this paper, we show that shallow loops can be also predictive of several future tokens and leverage this to drastically accelerate the inference of looped language models. To that end, we present Floodgates, a simple self-speculative decoding method that appends a block of mask tokens as a suffix and learns via low-rank adaptation to draft these tokens in parallel. Across seven models, five benchmarks, a range of batch sizes, and both greedy and sampled decoding, Floodgates is the fastest lossless decoding method in most cases, attaining up to 7.5x acceleration. Through analysis, we show that this speedup is enabled by all-depth training of looped models, with the shallow drafter's ability to leverage full-depth computation by conditioning on deep prefix cache evaluated during verification.",
+  "cat": "cs.LG",
+  "key": "suleymanzade2026looped"
+ },
+ {
+  "id": "2612.18111",
+  "title": "Gordian: Cutting the Knot to Upcycle Transformers into Position-Free Long-Context Hybrids",
+  "authors": [
+   "Vansh Bhatia",
+   "Mehdi Rezagholizadeh",
+   "Aref Jafari",
+   "Vikram Appia",
+   "Zhenyu Gu",
+   "Emad Barsoum"
+  ],
+  "date": "2026-12-11",
+  "abstract": "Hybrid language models interleave linear-attention or state-space layers with a few softmax-attention layers. Because the recurrent layers encode token order, hybrids pretrained from scratch can drop positional encodings, but the cheap route to a hybrid, upcycling a pretrained transformer, inherits the teacher's rotary embeddings (RoPE) and their limit at the trained length. Gordian removes RoPE during upcycling, with no pretraining, once two things are right. Timing: removed late in distillation, RoPE costs 7.3 points that the model never recovers; removed on random steps early, it costs little. Memory: past the trained window the hybrid fails not in attention but in the linear layers that now carry position, which keep more history than they saw in training; a training-free memory floor and attention temperature correct this, and CARVE places the attention layers. On eight hybrids from four base models, our NoLo models stay within 3 points of their RoPE twins inside the trained window in 22 of 24 cells and match or beat them at 256k, four times the trained length, while decoding 3x faster than the dense base with 3% of its KV cache. On natively pretrained Qwen3.5, NoPE leads its RoPE twin at 2B and is level at 4B except at 128k; pretrained from scratch, it also beats RoPE. (Code and models will be released soon.)",
+  "cat": "cs.CL",
+  "key": "bhatia2026gordian"
+ },
+ {
+  "id": "2612.09634",
+  "title": "Depth Hybrid Attention",
+  "authors": [
+   "Ziyao Xu",
+   "Yanxi Xie",
+   "Yanzipeng Gao",
+   "Tao Gu",
+   "Chen Yang",
+   "Zongchao Chen",
+   "Ran Le",
+   "Yang Song",
+   "Tao Zhang",
+   "Houfeng Wang"
+  ],
+  "date": "2026-12-06",
+  "abstract": "We present Depth Hybrid Attention (DHA), which preserves the efficiency advantages of hybrid attention architectures while outperforming both full attention and standard hybrid baselines. Specifically, DHA introduces cross-layer aggregation along the vertical depth dimension prior to temporal attention. To preserve temporal efficiency and avoid representation mismatch across heterogeneous layers, we isolate layers by attention type into separate depth banks and tailor depth-routing schemes to each mechanism. This design expands the effective context scope across layers while keeping temporal storage and computation compact. Generalizable across diverse hybrid attention architectures, DHA delivers consistent performance gains across short-context and long-context benchmarks.",
+  "cat": "cs.CL",
+  "key": "xu2026depth"
+ },
+ {
+  "id": "2612.33231",
+  "title": "HALO: Hybrid Attention-Linear Block Diffusion Language Models",
+  "authors": [
+   "Zeyuan Yang",
+   "Yuyan Zhou",
+   "Yuxuan Song",
+   "Hongli Yu",
+   "Wei-Ying Ma",
+   "Hao Zhou"
+  ],
+  "date": "2026-12-20",
+  "abstract": "Hybrid language models combine full attention with fixed-state Gated DeltaNet (GDN) layers to reduce long-context cache memory, yet remain bottlenecked by sequential decoding. Adapting them to block diffusion enables parallel generation, but GDN is restricted to causal recurrence and suffers from state degradation across heavily masked tokens. We present HALO, a block diffusion framework tailored for hybrid attention-linear backbones. First, Decomposed Bidirectional GDN decouples surrounding context from local Delta updates to enable intra-block bidirectionality while preserving pretrained representations. Second, Associative Draft Memory (ADM) maintains previous-step predictions in a separate stream to provide dense context without perturbing masked states. At inference, HALO generates initial block drafts alongside prefix-cache updates and uses selective parallel decoding for stable long-horizon generation. Fine-tuned from Qwen3.5-9B via lightweight SFT alone, HALO-9B surpasses its data-matched autoregressive baseline and the 100B LLaDA-2.1-flash across reasoning, science, and coding benchmarks. It thus achieves lossless parallel acceleration while retaining a compact long-context cache.",
+  "cat": "cs.CL",
+  "key": "yang2026halo"
+ },
+ {
+  "id": "2404.02258",
+  "title": "Mixture-of-Depths: Dynamically allocating compute in transformer-based language models",
+  "authors": [
+   "David Raposo",
+   "Sam Ritter",
+   "Blake Richards",
+   "Timothy Lillicrap",
+   "Peter Conway Humphreys",
+   "Adam Santoro"
+  ],
+  "date": "2024-04-02",
+  "abstract": "Transformer-based language models spread FLOPs uniformly across input sequences. In this work we demonstrate that transformers can instead learn to dynamically allocate FLOPs (or compute) to specific positions in a sequence, optimising the allocation along the sequence for different layers across the model depth. Our method enforces a total compute budget by capping the number of tokens ($k$) that can participate in the self-attention and MLP computations at a given layer. The tokens to be processed are determined by the network using a top-$k$ routing mechanism. Since $k$ is defined a priori, this simple procedure uses a static computation graph with known tensor sizes, unlike other conditional computation techniques. Nevertheless, since the identities of the $k$ tokens are fluid, this method can expend FLOPs non-uniformly across the time and model depth dimensions. Thus, compute expenditure is entirely predictable in sum total, but dynamic and context-sensitive at the token-level. Not only do models trained in this way learn to dynamically allocate compute, they do so efficiently. These models match baseline performance for equivalent FLOPS and wall-clock times to train, but require a fraction of the FLOPs per forward pass, and can be upwards of 50\\% faster to step during post-training sampling.",
+  "cat": "cs.LG",
+  "key": "raposo2024mixture"
+ },
+ {
+  "id": "2603.12201",
+  "title": "IndexCache: Accelerating Sparse Attention via Cross-Layer Index Reuse",
+  "authors": [
+   "Yushi Bai",
+   "Qian Dong",
+   "Ting Jiang",
+   "Xin Lv",
+   "Zhengxiao Du",
+   "Aohan Zeng",
+   "Jie Tang",
+   "Juanzi Li"
+  ],
+  "date": "2026-03-12",
+  "abstract": "Long-context agentic workflows have emerged as a defining use case for large language models, making attention efficiency critical for both inference speed and serving cost. Sparse attention addresses this challenge effectively, and DeepSeek Sparse Attention (DSA) is a representative production-grade solution: a lightweight lightning indexer selects the top-k most relevant tokens per query, reducing core attention from $O(L^2)$ to $O(Lk)$. However, the indexer itself retains $O(L^2)$ complexity and must run independently at every layer, despite the fact that the resulting top-k selections are highly similar across consecutive layers. We present IndexCache, which exploits this cross-layer redundancy by partitioning layers into a small set of Full layers that run their own indexers and a majority of Shared layers that simply reuse the nearest Full layer's top-k indices. We propose two complementary approaches to determine and optimize this configuration. Training-free IndexCache applies a greedy search algorithm that selects which layers to retain indexers by directly minimizing language modeling loss on a calibration set, requiring no weight updates. Training-aware IndexCache introduces a multi-layer distillation loss that trains each retained indexer against the averaged attention distributions of all layers it serves, enabling even simple interleaved patterns to match full-indexer accuracy. Experimental results on a 30B DSA model show that IndexCache can remove 75% of indexer computations with negligible quality degradation, achieving up to 1.82$\\times$ prefill speedup and 1.48$\\times$ decode speedup compared to standard DSA. These positive results are further confirmed by our preliminary experiments on the production-scale GLM-5 model (Figure 1).",
+  "cat": "cs.CL",
+  "key": "bai2026indexcache"
+ },
+ {
+  "id": "2510.02375",
+  "title": "Pretraining with hierarchical memories: separating long-tail and common knowledge",
+  "authors": [
+   "Hadi Pouransari",
+   "David Grangier",
+   "C Thomas",
+   "Michael Kirchhof",
+   "Oncel Tuzel"
+  ],
+  "date": "2025-09-29",
+  "abstract": "The impressive performance gains of modern language models currently rely on scaling parameters: larger models store more world knowledge and reason better. Yet compressing all world knowledge into parameters is unnecessary, as only a fraction is used per prompt, and impractical for edge devices with limited inference-time memory and compute. We address this shortcoming by a memory-augmented architecture and a pretraining strategy aligned with existing hardware paradigms. We introduce small language models that access large hierarchical parametric memory banks encoding world knowledge. During pretraining and inference, we fetch a small, context-dependent memory block and add it to the model. Our pretraining learns to store long-tail world knowledge in the memory parameters, while the small language model acts as an anchor capturing common knowledge and general reasoning abilities. Through trillion-token-scale experiments, we show significant gains: a 160M-parameters model augmented with an 18M-parameters memory fetched from a 4.6B memory bank obtains comparable performance to a regular model with more than 2x the parameters. Through extensive experiments, we study the optimal type and size of parametric memories in transformers, scaling them to over 21B parameters. We find that our proposed hierarchical feed-forward memories work robustly across transformer architectures, whether added during pretraining or post-hoc.",
+  "cat": "cs.CL",
+  "key": "pouransari2025pretraining"
+ },
+ {
+  "id": "2608.29539",
+  "title": "LoGo: Token-Level Dynamic Local-Global Attention",
+  "authors": [
+   "Yuqi Pan",
+   "Zheng Li",
+   "Bohao Tang",
+   "Zhen Qin",
+   "Guoqi Li"
+  ],
+  "date": "2026-08-30",
+  "abstract": "As context lengths scale, attention increasingly becomes a primary computational bottleneck in large language models. Standard Transformers remain powerful but computationally inefficient, as they allocate the same attention budget to every token regardless of its contextual demand. Existing local-global hybrids provide a more efficient alternative by mixing restricted- and full-context attention, but they typically allocate span statically across layers or heads. To address these limitations, we propose LoGo, a token-level dynamic local-global attention mechanism that uses attention span as a direct proxy for attention budget allocation. Each LoGo layer contains coupled local and global branches: all tokens receive efficient local attention over a restricted context window, while a learned gate activates global attention with full-context access only for tokens requiring long-range information. A threshold-based budget controller maintains a target global ratio without auxiliary losses, and a progressive masking schedule stabilizes training before sparse routing takes effect. We further implement query-sparse Triton kernels that convert reduced global-attention computation into practical speedups. Extensive experiments validate LoGo's effectiveness, showing that it preserves the scaling behavior of full-attention Transformers across model sizes. In controlled comparisons, LoGo improves over the full-attention Transformer and matched-budget static local-global hybrids, with clear gains on long-range retrieval. Analysis further shows that LoGo learns interpretable span allocation patterns. These results suggest that learned token-level span allocation is an effective and scalable way to improve the long-context performance-compute trade-off.",
+  "cat": "cs.CL",
+  "key": "pan2026logo"
+ },
+ {
+  "id": "2606.13392",
+  "title": "MiniMax Sparse Attention",
+  "authors": [
+   "Xunhao Lai",
+   "Weiqi Xu",
+   "Yufeng Yang",
+   "Qiaorui Chen",
+   "Yang Xu",
+   "Lunbin Zeng",
+   "Xiaolong Li",
+   "Haohai Sun",
+   "Haichao Zhu",
+   "Vito Zhang",
+   "Jinkai Hu",
+   "Jiayao Li",
+   "Rui Gao",
+   "Zekun Li",
+   "Songquan Zhu",
+   "Jingkai Zhou",
+   "Pengyu Zhao"
+  ],
+  "date": "2026-06-11",
+  "abstract": "Ultra-long-context capability is becoming indispensable for frontier LLMs: agentic workflows, repository-scale code reasoning, and persistent memory all require the model to jointly attend over hundreds of thousands to millions of tokens, yet the quadratic cost of softmax attention makes this untenable at deployment scale. We introduce MiniMax Sparse Attention (MSA), a blockwise sparse attention built upon Grouped Query Attention (GQA). A lightweight Index Branch scores key-value blocks and independently selects a Top-k subset for each GQA group, enabling group-specific sparse retrieval while maintaining efficient block-level execution; the Main Branch then performs exact block-sparse attention over only the selected blocks. Designed around a principle of simplicity and scalability, MSA is deliberately streamlined, making it straightforward to deploy efficiently across a broad range of GPUs. To translate sparsity into practical speedups, we co-design MSA with a GPU execution path that uses exp-free Top-k selection and KV-outer sparse attention to improve tensor-core utilization under block-granular access. On a 109B-parameter model with native multimodal training, MSA performs on par with GQA while reducing per-token attention compute by 28.4x at 1M context. Paired with our co-designed kernel, MSA achieves 14.2x prefill and 7.6x decoding wall-clock speedups on H800. Our inference kernel is available at: https://github.com/MiniMax-AI/MSA. A production-grade natively multimodal model powered by MSA has been publicly released at: https://huggingface.co/MiniMaxAI/MiniMax-M3.",
+  "cat": "cs.AI",
+  "key": "lai2026minimax"
+ },
+ {
+  "id": "2610.38578",
+  "title": "Dual DeltaNet: Value-Side Memory Reorganization for Linear Attention",
+  "authors": [
+   "Yixiao Qian",
+   "Yaxin Zhang",
+   "Song Chen",
+   "Jiaxu Liu",
+   "Shengze Cai",
+   "Chao Xu"
+  ],
+  "date": "2026-10-28",
+  "abstract": "Linear attention and state space models (SSMs) offer efficient alternatives to softmax attention by maintaining a fixed-size recurrent state, but this design requires careful management to preserve useful historical associations and limit interference. The delta rule helps reduce interference through correction of the value associated with each key, but it does not explicitly account for how related value features are distributed across the state. We observe that a state $\\boldsymbol{S}\\in\\mathbb{R}^{d_k\\times d_v}$ can be viewed as a bank of $d_k$ addresses storing $d_v$-dimensional values. While a key-side read $\\boldsymbol{S}^\\top\\boldsymbol{k}$ retrieves the value associated with $\\boldsymbol{k}$, a value-side read $\\boldsymbol{S}\\boldsymbol{e}$ aggregates addresses whose stored value features match the selector $\\boldsymbol{e}$. Based on this observation, we propose Dual DeltaNet (DDN), which extends Kimi Delta Attention (KDA) with a two-sided delta rule. The key-side delta rule reads with the current key to correct its associated value, while the complementary value-side delta rule reads with selected features of the current value to reorganize the addresses it occupies. We derive a chunkwise parallel training algorithm and a rank-2 recurrence that increases arithmetic intensity during inference. Compared with KDA, GDN-2, and Mamba-3, DDN achieves the strongest overall performance across language modeling, zero-shot downstream tasks, and retrieval, while incurring modest training and inference overhead relative to KDA. Code: https://github.com/ReichtumQian/DualDeltaNet",
+  "cat": "cs.LG",
+  "key": "qian2026dual"
+ },
+ {
+  "id": "2608.01662",
+  "title": "LongCat Sparse Attention: Taming the Lightning via Streaming-aware Hierarchical Cross-Layer Indexing",
+  "authors": [
+   "Wen Zan",
+   "Jiaqi Zhang",
+   "Jianchao Tan",
+   "Hong Liu",
+   "Cunguang Wang",
+   "Xiang Li",
+   "Duyue Ma",
+   "Guanyu Wu",
+   "Yifan Lu",
+   "Fengcun Li",
+   "Yerui Sun",
+   "Peng Pei",
+   "Yuchen Xie",
+   "Xunliang Cai"
+  ],
+  "date": "2026-08-03",
+  "abstract": "DeepSeek Sparse Attention (DSA) enables efficient long-context modeling through its Lightning Indexer. However, practical deployment remains constrained by the indexer's expensive $O(L^2)$ scoring overhead and the hardware-inefficient, discontinuous memory-access patterns induced by its outputs. To address these system-level bottlenecks, we introduce LongCat Sparse Attention (LSA), a hardware-algorithm co-designed framework comprising three complementary and orthogonal strategies: (1) Streaming-Aware Indexing, which selectively converts scattered KV entries into hardware-aligned contiguous layouts to enable coalesced HBM access; (2) Cross-Layer Indexing, which amortizes indexing overhead by reusing the results produced by a single layer across consecutive layers, supported by cross-layer distillation; and (3) Hierarchical Indexing, which adopts a coarse-to-fine scoring scheme to progressively narrow the candidate set for each query, thereby substantially reducing indexing computation. Extensive scaling experiments, ranging from 69B-A3B to 560B-A27B models, demonstrate that LSA consistently achieves performance on par with full attention across both general-purpose and long-context benchmarks. Moreover, LSA supports native training with context lengths of up to one million tokens and underpins the development of LongCat-2.0 (1.6T-A48B). To facilitate further research, we also introduce and open-source LongCat-Flash-Lite-Sparse (69B-A3B), which integrates LSA into LongCat-Flash-Lite and incorporates an updated long-context training corpus.",
+  "cat": "cs.AI",
+  "key": "zan2026longcat"
+ },
+ {
+  "id": "2610.01153",
+  "title": "Looping Beyond Twice: A Scalable Recipe for Looped Mixture-of-Experts",
+  "authors": [
+   "Di He",
+   "Pengxiang Li",
+   "Da Chang",
+   "Qingyan Meng",
+   "Lu Yin",
+   "Shiwei Liu"
+  ],
+  "date": "2026-10-01",
+  "abstract": "Looped Transformers introduce recurrent depth as a new scaling axis for LLMs: by repeatedly applying shared Transformer blocks, they increase effective depth without increasing parameter count. However, the benefits of looping remain unclear for large MoE LLMs under FLOPs-matched comparisons. The main reason is that the gains from additional iterations diminish quickly and can even turn into degradation, so the extra FLOPs spent on looping yield little substantial improvement. Consequently, prior work typically settles on two loops. We identify two main obstacles to scaling looped MoE. First, looping inherits and amplifies the curse of depth: hidden-state variance grows with each iteration as residual updates accumulate, which destabilizes deep recurrence and causes representations to drift. Second, looped MoE suffers from expert selection collapse: routers repeatedly select the same experts across loops, so extra iterations add computation without adding computational diversity. Guided by this diagnosis, we propose LOOM, built on a single principle: each loop should contribute new computation while keeping the recurrent state stable. LOOM stabilizes recurrence by scaling residual updates to bound variance growth and re-injecting the input embedding at every loop, and diversifies it through per-loop routers that engage different experts and a Looping Residual that carries earlier outputs forward. Experiments across 100M-1.7B models show stable scaling to 9-12 loops. Under near-iso-FLOP, the 700M model performs best at 5 loops, reducing perplexity from 18.36 to 16.54 and improving average zero-shot accuracy from 38.84% to 39.53% over the non-looped baseline. Without FLOP matching, the 1.7B model trained on 60B tokens peaks at 9 loops, reducing perplexity from 9.62 to 7.77 and improving average zero-shot accuracy from 42.4% to 47.7%. Code is available https://github.com/hed-ucas/LOOM.",
+  "cat": "cs.LG",
+  "key": "he2026looping"
+ },
+ {
+  "id": "2612.25599",
+  "title": "Do Loops Count as Reasoning Steps? On the Nature of Recurrence in Pretrained Looped Language Models",
+  "authors": [
+   "Siqi Zhu",
+   "Zhanyang Jin",
+   "Suozhi Huang",
+   "Jiaxuan You"
+  ],
+  "date": "2026-12-15",
+  "abstract": "Looped language models scale test-time computation by repeatedly applying a shared block of Transformer layers. What does each loop compute in a pretrained language model? We examine the next-token predictions and hidden states of open-weight models after each loop and intervene on the hidden states. We find that loops do not generally correspond one-to-one to reasoning steps. A later loop refines an existing prediction far more often than it changes it: in every model it keeps the top-ranked token and raises its probability for 42\\% to 68\\% of generated tokens and replaces it for 3\\% to 22\\%. Gains in reasoning accuracy saturate near the default loop count, and the most likely next token stabilizes whether the hidden state converges, drifts, or cycles. Late loops still build representations for later tokens, which non-looped models build in their early layers. In our experiments, extending a chain of thought (CoT) raises reasoning accuracy more than adding loops at matched compute. Recurrence remains effective when reasoning length is constrained, and it allows the model to generate fewer tokens without losing accuracy. As predictions stabilize early, speculative decoding from early loops reduces latency, and cross-loop KV sharing increases throughput under a memory limit.",
+  "cat": "cs.LG",
+  "key": "zhu2026do"
+ },
+ {
+  "id": "2612.01267",
+  "title": "How Do Recurrent and Attention Layers Divide Labor in Hybrid Language Models?",
+  "authors": [
+   "Ke Cheng",
+   "Xin Xu",
+   "Yixiao Chen",
+   "Yuan Wang",
+   "Yue Liu",
+   "Jun Zhang",
+   "Jie Jiang",
+   "Zhouchen Lin"
+  ],
+  "date": "2026-12-01",
+  "abstract": "Hybrid language models stack linear recurrent layers with sparse global attention to reduce KV-cache memory. In associative-recall probes on controlled hybrids and Qwen3.5, upstream RNNs carry context via local shifts and recurrent state transport to assemble target keys, while global attention handles matching and copying. Removing a shared residual-stream mean reduces block-averaged key bias and recurrent state offsets. In our five-seed Web+Python comparison, scalar decay with ShortConv-2 + Q-Split achieves the lowest distant-code perplexity. HybridGDN-FLA uses bilateral Ruiz scaling to reduce recurrent state storage from 48.0 to 12.4 MiB while retaining 98.78% and 98.80% macro top-1 next-token agreement with uncompressed Qwen3.5-4B and 9B on fixed inputs. Extending the codec to centered attention keys and values reduces the joint state-KV payload per 2K tokens by factors of 3.7 to 5.0 in the tested configuration. Code is available at https://github.com/ckpassenger/hybrid-gdn-fla",
+  "cat": "cs.LG",
+  "key": "cheng2026how"
+ },
+ {
+  "id": "2612.06928",
+  "title": "Fast and Slow Thinking in AI",
+  "authors": [
+   "GuangYang Wu"
+  ],
+  "date": "2026-12-04",
+  "abstract": "Adaptive-compute Mixture-of-Experts (MoE) language models aim to skip computation on easy tokens and spend the saved FLOPs on harder tokens. We compare 19 architectures across 50 full training runs (about 4.07B bilingual tokens), controlling for parameter count and measuring realized FLOPs and GPU throughput. The study covers heterogeneous expert depth, learned depth, early exit, Adaptive Computation Time, and dynamic width. In a scaling benchmark with 12 models and 3 seeds at 12.97 PF, we find that (1) all adaptive reallocation designs beat Vanilla MoE in short single-seed runs at 2.6 PF, but the advantage reverses between 20M and 30M tokens, and none wins at 100M tokens across three seeds. (2) Whole-block early exit is the only reallocation scheme that consistently correlates token difficulty with compute across domains (Spearman $\u03c1$ from 0.17 to 0.29), yet its negative log-likelihood is 0.044 nats higher than that of uniform Block-Loop MoE. (3) Fast-Slow Loop-MoE combines whole-block looping with zero-compute skip routing. It turns about 18% per-token FFN savings into 22.4% more training tokens and optimizer updates at the same compute budget. Across three seeds it outperforms all 11 alternatives, with the lowest validation loss ($2.9916 \\pm 0.0010$), the highest multi-step reasoning accuracy ($79.6 \\pm 3.0$%, including 70.5% on compositional arithmetic versus 54.0%), and the lowest peak VRAM (6,401 MB).",
+  "cat": "cs.LG",
+  "key": "wu2026fast"
+ },
+ {
+  "id": "2612.07395",
+  "title": "MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale",
+  "authors": [
+   "Xunhao Lai",
+   "Vito Zhang",
+   "Yufeng Yang",
+   "Weiqi Xu",
+   "Xiaoyu He",
+   "Xiaolong Li",
+   "Yanxi Wu",
+   "Haichao Zhu",
+   "Qingliang Zhang",
+   "Da Chen",
+   "Zihang Ma",
+   "Xingyi Han",
+   "Yulong Ao",
+   "Songquan Zhu",
+   "Jinkai Hu",
+   "Zhaowu Pan",
+   "Zekun Li",
+   "Jiayao Li",
+   "Ziyao Ren",
+   "Simin Xiong",
+   "Jingkai Zhou",
+   "Haohai Sun",
+   "Pengyu Zhao"
+  ],
+  "date": "2026-12-04",
+  "abstract": "Sparse attention bounds the number of tokens each query attends to, yet reducing theoretical FLOPs does not automatically translate into end-to-end speedups. On modern GPUs, realized efficiency is governed by matrix-units arithmetic intensity, special-function hardware throughput, and the orchestration of computation, communication, and memory access. We present MiniMax Sparse Attention 2 (MSA2), which is co-designed with these hardware constraints. The Main Branch introduces a shared-KV MQA with expanded query heads and larger head dimensions, which elevates arithmetic intensity, amortizes softmax exponential costs, and enables fine-grained block selection. The Index Branch scores blocks by a simple maximum over multi-head logits using only low-precision matrix multiplications and max reductions, and compresses its keys with a learned softmax pooling. A 2-layer lookahead further feeds each indexer from earlier hidden states, moving index scoring and KV loading off the critical path and enabling full KV-cache offloading during decoding. On the systems side, we develop highly efficient kernels for sparse attention, Top-k selection, and the KL loss that achieve high hardware utilization. For training, our context-parallel system, MagiSparse, balances causal workloads and overlaps mask-aware, hierarchical KV communication with computation at low compute-unit cost. Deployed in every attention layer of MiniMax-M4, MSA2 reduces the per-token, per-layer KV cache by 4 times over MiniMax-M3 and achieves 4.48 times and 8.00 times the sparse attention TFLOP/s of MSA in FP8 prefill and decoding.",
+  "cat": "cs.LG",
+  "key": "lai2026minimaxb"
+ },
+ {
+  "id": "2612.15467",
+  "title": "MixLoop: Mixed-Depth Serving of Looped Language Models via Model-System Co-Design",
+  "authors": [
+   "Yongjun He",
+   "Boran Han",
+   "Annan Yu",
+   "Yu Huang",
+   "Xiyuan Zhang",
+   "Bernie Wang",
+   "Shuai Zhang"
+  ],
+  "date": "2026-12-09",
+  "abstract": "Recurrent computation in latent space has emerged as an efficient and promising paradigm for solving complex and logic-intensive tasks. Recent looped architectures realize this paradigm by recurrently applying the same stack of Transformer layers before generating each token, decoupling the amount of computation from the number of parameters. We observe that varying recurrence depth offers a range of accuracy-latency trade-offs, creating an opportunity to accommodate requests with diverse compute budgets. Exploiting this flexibility requires improving both model quality at target recurrence depths and system efficiency when serving requests with heterogeneous compute budgets. This paper presents MixLoop, a system for mixed-depth serving of looped language models (LoopLMs) that efficiently serves requests with heterogeneous, user-specified compute budgets. At its core is a depth-specific low-rank adaptation scheme, which independently trains adapters for each target total recurrence depth on a shared recurrent backbone. We co-design a serving system around this adaptation scheme, adopting loop-level scheduling and a new depth-aware memory-management design. Our theoretical analysis establishes sufficient conditions for depth-specific adaptation to reduce cross-entropy at a fixed depth, accounting for approximation, optimization, and generalization errors. Our evaluation shows that MixLoop achieves up to 2.36x the throughput of prior approaches built on state-of-the-art serving systems, with lower latency when serving requests with heterogeneous compute budgets.",
+  "cat": "cs.LG",
+  "key": "he2026mixloop"
+ },
+ {
+  "id": "2605.18753",
+  "title": "DashAttention: Differentiable and Adaptive Sparse Hierarchical Attention",
+  "authors": [
+   "Yuxiang Huang",
+   "Nuno M. T. Gon\u00e7alves",
+   "Federico Alvetreti",
+   "Lei Li",
+   "Xu Han",
+   "Edoardo M. Ponti",
+   "Andr\u00e9 F. T. Martins",
+   "Marcos V. Treviso"
+  ],
+  "date": "2026-05-18",
+  "abstract": "Current hierarchical attention methods, such as NSA and InfLLMv2, select the top-k relevant key-value (KV) blocks based on coarse attention scores and subsequently apply fine-grained softmax attention on the selected tokens. However, the top-k operation assumes the number of relevant tokens for any query is fixed and it precludes the gradient flow between the sparse and dense stages. In this work, we propose DashAttention (Differentiable and Adaptive Sparse Hierarchical Attention), which leverages the adaptively sparse $\u03b1$-entmax transformation to select a variable number of blocks according to the current query in the first stage. This in turn provides a prior for the second-stage softmax attention, keeping the entire hierarchy fully differentiable. Contrary to other hierarchical attention methods, we show that DashAttention is non-dispersive, translating to a better long-context modeling ability. Experiments with large language models (LLMs) show that DashAttention achieves comparable accuracy to full attention with 75% sparsity and a better Pareto frontier than NSA and InfLLMv2, especially in high-sparsity regimes. We also provide an efficient, GPU-aware implementation of DashAttention in Triton, which achieves a speedup of up to $3.3\\times$ over FlashAttention-3 at inference time. Overall, DashAttention offers a cost-effective strategy to model long contexts.",
+  "cat": "cs.CL",
+  "key": "huang2026dashattention"
+ },
+ {
+  "id": "2502.13189",
+  "title": "MoBA: Mixture of Block Attention for Long-Context LLMs",
+  "authors": [
+   "Enzhe Lu",
+   "Zhejun Jiang",
+   "Jingyuan Liu",
+   "Yulun Du",
+   "Tao Jiang",
+   "Chao Hong",
+   "Shaowei Liu",
+   "Weiran He",
+   "Enming Yuan",
+   "Yuzhi Wang",
+   "Zhiqi Huang",
+   "Huan Yuan",
+   "Suting Xu",
+   "Xinran Xu",
+   "Guokun Lai",
+   "Yanru Chen",
+   "Huabin Zheng",
+   "Junjie Yan",
+   "Jianlin Su",
+   "Yuxin Wu",
+   "Neo Y. Zhang",
+   "Zhilin Yang",
+   "Xinyu Zhou",
+   "Mingxing Zhang",
+   "Jiezhong Qiu"
+  ],
+  "date": "2025-02-18",
+  "abstract": "Scaling the effective context length is essential for advancing large language models (LLMs) toward artificial general intelligence (AGI). However, the quadratic increase in computational complexity inherent in traditional attention mechanisms presents a prohibitive overhead. Existing approaches either impose strongly biased structures, such as sink or window attention which are task-specific, or radically modify the attention mechanism into linear approximations, whose performance in complex reasoning tasks remains inadequately explored. In this work, we propose a solution that adheres to the ``less structure'' principle, allowing the model to determine where to attend autonomously, rather than introducing predefined biases. We introduce Mixture of Block Attention (MoBA), an innovative approach that applies the principles of Mixture of Experts (MoE) to the attention mechanism. This novel architecture demonstrates superior performance on long-context tasks while offering a key advantage: the ability to seamlessly transition between full and sparse attention, enhancing efficiency without the risk of compromising performance. MoBA has already been deployed to support Kimi's long-context requests and demonstrates significant advancements in efficient attention computation for LLMs. Our code is available at https://github.com/MoonshotAI/MoBA.",
+  "cat": "cs.LG",
+  "key": "lu2025moba"
+ },
+ {
+  "id": "2412.06464",
+  "title": "Gated Delta Networks: Improving Mamba2 with Delta Rule",
+  "authors": [
+   "Songlin Yang",
+   "Jan Kautz",
+   "Ali Hatamizadeh"
+  ],
+  "date": "2024-12-09",
+  "abstract": "Linear Transformers have gained attention as efficient alternatives to standard Transformers, but their performance in retrieval and long-context tasks has been limited. To address these limitations, recent work has explored two distinct mechanisms: gating for adaptive memory control and the delta update rule for precise memory modifications. We observe that these mechanisms are complementary: gating enables rapid memory erasure while the delta rule facilitates targeted updates. Building on this insight, we introduce the gated delta rule and develop a parallel training algorithm optimized for modern hardware. Our proposed architecture, Gated DeltaNet, consistently surpasses existing models like Mamba2 and DeltaNet across multiple benchmarks, including language modeling, common-sense reasoning, in-context retrieval, length extrapolation, and long-context understanding. We further enhance performance by developing hybrid architectures that combine Gated DeltaNet layers with sliding window attention or Mamba2 layers, achieving both improved training efficiency and superior task performance.",
+  "cat": "cs.CL",
+  "key": "yang2024gated"
+ },
+ {
+  "id": "2507.06457",
+  "title": "A Systematic Analysis of Hybrid Linear Attention",
+  "authors": [
+   "Dustin Wang",
+   "Rui-Jie Zhu",
+   "Steven Abreu",
+   "Yong Shan",
+   "Taylor Kergan",
+   "Yuqi Pan",
+   "Yuhong Chou",
+   "Zheng Li",
+   "Jibin Wu",
+   "Ge Zhang",
+   "Wenhao Huang",
+   "Jason Eshraghian"
+  ],
+  "date": "2025-07-08",
+  "abstract": "Transformers face quadratic complexity and memory issues with long sequences, prompting the adoption of linear attention mechanisms using fixed-size hidden states. However, linear models often suffer from limited recall performance, leading to hybrid architectures that combine linear and full attention layers. Despite extensive hybrid architecture research, the choice of linear attention component has not been deeply explored. We systematically evaluate various linear attention models across generations - vector recurrences to advanced gating mechanisms - both standalone and hybridized. To enable this comprehensive analysis, we trained and open-sourced 72 models: 36 at 340M parameters (20B tokens) and 36 at 1.3B parameters (100B tokens), covering six linear attention variants across five hybridization ratios. Benchmarking on standard language modeling and recall tasks reveals that superior standalone linear models do not necessarily excel in hybrids. While language modeling remains stable across linear-to-full attention ratios, recall significantly improves with increased full attention layers, particularly below a 3:1 ratio. Our study highlights selective gating, hierarchical recurrence, and controlled forgetting as critical for effective hybrid models. We recommend architectures such as HGRN-2 or GatedDeltaNet with a linear-to-full ratio between 3:1 and 6:1 to achieve Transformer-level recall efficiently. Our models are open-sourced at https://huggingface.co/collections/m-a-p/hybrid-linear-attention-research-686c488a63d609d2f20e2b1e.",
+  "cat": "cs.CL",
+  "key": "wang2025systematic"
+ },
+ {
+  "id": "2602.03560",
+  "title": "HySparse: A Hybrid Sparse Attention Architecture with Oracle Token Selection and KV Cache Sharing",
+  "authors": [
+   "Yizhao Gao",
+   "Jianyu Wei",
+   "Qihao Zhang",
+   "Yu Cheng",
+   "Shimao Chen",
+   "Zhengju Tang",
+   "Zihan Jiang",
+   "Yifan Song",
+   "Hailin Zhang",
+   "Liang Zhao",
+   "Bo Yang",
+   "Gang Wang",
+   "Shijie Cao",
+   "Fuli Luo"
+  ],
+  "date": "2026-02-03",
+  "abstract": "This work introduces Hybrid Sparse Attention (HySparse), a new architecture that interleaves each full attention layer with several sparse attention layers. While conceptually simple, HySparse strategically derives each sparse layer's token selection and KV caches directly from the preceding full attention layer. This architecture resolves two fundamental limitations of prior sparse attention methods. First, conventional approaches typically rely on additional proxies to predict token importance, introducing extra complexity and potentially suboptimal performance. In contrast, HySparse uses the full attention layer as a precise oracle to identify important tokens. Second, existing sparse attention designs often reduce computation without saving KV cache. HySparse enables sparse attention layers to reuse the full attention KV cache, thereby reducing both computation and memory. We evaluate HySparse on both 7B dense and 80B MoE models. Across all settings, HySparse consistently outperforms both full attention and hybrid SWA baselines. Notably, in the 80B MoE model with 49 total layers, only 5 layers employ full attention, yet HySparse achieves substantial performance gains while reducing KV cache storage by nearly 10x.",
+  "cat": "cs.CL",
+  "key": "gao2026hysparse"
+ },
+ {
+  "id": "2609.12111",
+  "title": "The Cost of Compression: A Rate-Distortion Limit on Factual Hallucination",
+  "authors": [
+   "Xi Wang",
+   "Shijia Xu",
+   "Rongfeng Guo"
+  ],
+  "date": "2026-09-10",
+  "abstract": "Factual hallucination in closed-book question answering is often treated as a coverage problem: a model fails because the relevant fact is absent from its internal memory. This view misses a second source of error. Even when a fact has been observed, finite memory may force it to be stored only approximately. We study this effect through a simple coverage--compression model of factual recall. We consider an unstructured question-answering task with $N$ possible queries and $K$ possible answers. A learner observes $M$ training facts, compresses them into at most $B$ bits, and answers uniformly drawn test queries without retrieval. For a uniformly random ground-truth mapping, we prove $\\mathcal{E} \\geq \\frac{M}{N}\u03b4^\\star\\!\\left(\\frac{B}{M}\\right) + \\left(1-\\frac{M}{N}\\right)\\left(1-\\frac{1}{K}\\right)$, where $\u03b4^\\star(r)$ is the inverse rate-distortion function of a uniform $K$-ary source under zero-one loss. The two terms separate compression distortion on observed facts from missing coverage on unobserved facts. The bound gives a compact way to reason about selective memory, forced compression, structure, retrieval, abstention, and long-context organization. We study the predicted signatures with theory-implied simulations and controlled fact-injection probes in modern language models that vary fact load and effective trainable memory. The result is not a complete theory of hallucination, but an information-theoretic account of a separable failure mode: lossy recall of observed facts under finite memory.",
+  "cat": "cs.CL",
+  "key": "wang2026cost"
+ },
+ {
+  "id": "2606.02680",
+  "title": "Post-Boundary Bridge: Must Local Attention Go Global Between Global Layers?",
+  "authors": [
+   "Zhibo Yang"
+  ],
+  "date": "2026-06-01",
+  "abstract": "Hybrid Transformers reduce the cost of long-context modeling by combining local attention with periodic full-attention layers. When global communication is already available, however, the best use of local computation remains unclear. We introduce Post-Boundary Bridge (PBB), which preserves causal attention within blocks and adds direct connections across their boundaries. Rather than extending the range of information relayed through successive local layers, PBB prioritizes within-block modeling and nearby exchange, leaving long-range communication to full-attention layers. Across dense and mixture-of-experts models with 205 million to 2.07 billion stored parameters, PBB hybrids retain near-Full perplexity and competitive performance on standard downstream benchmarks while improving controlled source retrieval. At 205 million parameters, PBB also matches a hybrid using sliding-window attention (SWA) in perplexity and achieves higher source-retrieval accuracy. The same boundary-aligned structure enables Flash-PBB, an exact decoding implementation that updates its key-value cache without relocating retained entries. Compared with Flash-SWA, Flash-PBB delivers 1.82x decode attention-core throughput with half the allocated local key-value cache. These results show that targeted boundary exchange can preserve model quality while enabling faster, more memory-efficient local attention between global layers.",
+  "cat": "cs.LG",
+  "key": "yang2026post"
+ },
+ {
+  "id": "2609.02737",
+  "title": "Language Models Can Control Their Own Attention",
+  "authors": [
+   "Namgyu Ho",
+   "Huzama Ahmad",
+   "Woosung Koh",
+   "Se-Young Yun",
+   "Tal Schuster",
+   "Cicero Nogueira dos Santos"
+  ],
+  "date": "2026-09-02",
+  "abstract": "Language models spend most of their attention on a small fraction of context, yet they read the entire KV cache to find the few tokens that matter. If the user asks about a previous detail in a 1M-token conversation, global attention layers must scan the full context to generate each token of the reply. A prominent approach pre-selects relevant tokens via lightweight proxy scores, but this extrinsic scoring still incurs O(N) per step. We take an intrinsic approach motivated by the simple question: wouldn't the model already know which parts of the context are relevant? We introduce Declarative Attention (DA), a protocol that elicits the model to declare where it needs to attend within its chain-of-thought, partitioning generation into three modes: <global> (full context), <focus> (a specific region), and <local> (recent output only). The inference engine parses these declarations like tool calls and skips most of the KV cache read. Under zero-shot evaluation across 15 long-context tasks, DA on off-the-shelf models (Gemma-4-31B, Qwen-3.6-27B) reduces total attended tokens per response (45.8%, 19.6%), despite extra decoding steps, with modest accuracy drops (1.40pp, 2.10pp) that shrink with model scale. DA unlocks a new axis of sparse attention, with further potential under training-based methods. Code is available at https://github.com/itsnamgyu/declarative-attention.",
+  "cat": "cs.CL",
+  "key": "ho2026language"
+ },
+ {
+  "id": "2610.02953",
+  "title": "SlimKV: Joint Token-Feature KV Cache Compression with Reconstruction-Free Beacon Attention",
+  "authors": [
+   "Zihan Teng",
+   "Jiayu Zhao",
+   "Wentao Ren",
+   "Minhao Fan",
+   "Tianrui Ma",
+   "Song Chen",
+   "Weichen Liu"
+  ],
+  "date": "2026-10-02",
+  "abstract": "Long-context LLM serving is increasingly bottlenecked by KV-cache memory, especially in resource-constrained scenarios. Among existing KV-cache compression strategies, token-wise methods reduce cached states but risk information loss through eviction or condensation, while feature-wise methods reduce per-token KV dimensions but can require full-dimensional reconstruction to apply positional embedding, limiting decoding speedups. We introduce SlimKV, a question-agnostic joint token-feature KV-cache compression method. SlimKV uses low-rank-aware training to compress long contexts into beacon memory states with latent KV representations, together with layer-adaptive rank allocation. We further uncover a positional asymmetry: removing key-side RoPE affects beacon and raw tokens differently, with much smaller degradation for beacon tokens. Exploiting this asymmetry, SlimKV trains beacon KV projections under a K-RoPE-free constraint and enables latent-space attention during decoding, mitigating reconstruction latency. On LongBench, SlimKV outperforms baselines at 16x/32x compression and remains leading at 4x/8x, where it retains over 96% of the uncompressed model's score. Needle-in-a-Haystack confirms robustness across evidence positions, and efficiency evaluation shows up to 7.34x attention speedup and 3.38x end-to-end decoding speedup over the uncompressed model at 128K length.",
+  "cat": "cs.LG",
+  "key": "teng2026slimkv"
+ },
+ {
+  "id": "2407.01178",
+  "title": "$\\text{Memory}^3$: Language Modeling with Explicit Memory",
+  "authors": [
+   "Hongkang Yang",
+   "Zehao Lin",
+   "Wenjin Wang",
+   "Hao Wu",
+   "Zhiyu Li",
+   "Bo Tang",
+   "Wenqiang Wei",
+   "Jinbo Wang",
+   "Zeyun Tang",
+   "Shichao Song",
+   "Chenyang Xi",
+   "Yu Yu",
+   "Kai Chen",
+   "Feiyu Xiong",
+   "Linpeng Tang",
+   "Weinan E"
+  ],
+  "date": "2024-07-01",
+  "abstract": "The training and inference of large language models (LLMs) are together a costly process that transports knowledge from raw data to meaningful computation. Inspired by the memory hierarchy of the human brain, we reduce this cost by equipping LLMs with explicit memory, a memory format cheaper than model parameters and text retrieval-augmented generation (RAG). Conceptually, with most of its knowledge externalized to explicit memories, the LLM can enjoy a smaller parameter size, training cost, and inference cost, all proportional to the amount of remaining \"abstract knowledge\". As a preliminary proof of concept, we train from scratch a 2.4B LLM, which achieves better performance than much larger LLMs as well as RAG models, and maintains higher decoding speed than RAG. The model is named $\\text{Memory}^3$, since explicit memory is the third form of memory in LLMs after implicit memory (model parameters) and working memory (context key-values). We introduce a memory circuitry theory to support the externalization of knowledge, and present novel techniques including a memory sparsification mechanism that makes storage tractable and a two-stage pretraining scheme that facilitates memory formation.",
+  "cat": "cs.CL",
+  "key": "yang2024text"
+ },
+ {
+  "id": "2610.18654",
+  "title": "Kwai Summary Attention V2 Technical Report",
+  "authors": [
+   " OneRec Team",
+   "Chenglong Chu",
+   "Guohong Mu",
+   "Guowang Zhang",
+   "Hao Peng",
+   "Hui Wang",
+   "Jian Liang",
+   "Jiangxia Cao",
+   "Jiao Ou",
+   "Jiaxin Deng",
+   "Lu Ren",
+   "Muhao Wei",
+   "Ruiming Tang",
+   "Tianle Xu",
+   "Wenwu Ou",
+   "Xingmei Wang",
+   "Zhixin Ling",
+   "Zhiyuan Liang",
+   "Ziqi Wang",
+   "Chaoyi Ma",
+   "Haixiao Gao",
+   "Kuo Cai",
+   "Renpu Liu",
+   "Ruochen Yang",
+   "Wenlong Xu",
+   "Xinqi Jin",
+   "Yan Sun",
+   "Yifan Wang",
+   "Yingzhi He",
+   "Yiyu Wang",
+   "Yusen Huo",
+   "Zhaojie Liu",
+   "Zihan Zhou"
+  ],
+  "date": "2026-10-13",
+  "abstract": "Summary-token architectures such as Kwai Summary Attention (KSA) compress distant context into learnable Summary token per chunk, and hybrid variants interleave these layers with full attention to retain exact access to the original text. In such hybrid KSA-Full architecture, the interleaving inserted summary tokens are served as a streaming flow role across different layers. Although effective, however, it also introduce some bottlenecks: (1) the different layers summary compression chunk must be same, therefore hard to reach a flexible KV Cache compression, e.g., different layer set different summary compression chunk window. (2) in the full-attention layers, the summary token introduced additional computation cost, but such layer ignore them and still pay quadratic prefilling, therefore unfriendly to the computation side. Motivated by them, we developed the KSA V2, which not only achieves a more flexible KV cache memory compression but also reduces the computation cost in Full attention layer. Specifically, we found that the summary tokens can serve two roles: the KV memory and sparse indexer.",
+  "cat": "cs.LG",
+  "key": "team2026kwai"
+ },
+ {
+  "id": "2611.08741",
+  "title": "AlterNet: Adaptive-Depth Mixture-of-Experts with Learned Halting for Elastic Inference",
+  "authors": [
+   "Alexander Kastius"
+  ],
+  "date": "2026-11-05",
+  "abstract": "Most LLM architectures have fixed compute demands determined at training time. We propose a novel architecture that combines the Mixture-of-Experts architecture with shallow experts and a novel dynamic-depth system to make the extent of a forward pass dynamically adjustable. Our approach lets the model automatically determine the compute needed for a given task, paired with a system to scale it down after training without retraining when the execution environment demands faster or cheaper inference. To achieve this, we introduce an iterative computation mechanism, sequence-level depth-based routing steered by a halting mechanism within the experts, a depth encoding that lets the model track its progress in the chain, and a regularization mechanism that incentivizes the model to use allocated compute efficiently. We present initial benchmarks and discuss future research directions.",
+  "cat": "cs.AI",
+  "key": "kastius2026alternet"
+ },
+ {
+  "id": "2611.06133",
+  "title": "Accelerating Long-Context Decoding in Large-Scale Hybrid LLMs Without Retraining",
+  "authors": [
+   "Jo\u00e3o Eduardo Batista",
+   "Emil Vatai",
+   "Mohamed Wahib"
+  ],
+  "date": "2026-11-04",
+  "abstract": "The full-attention layers of large language models (LLMs) make every generated token more expensive than the previous one, slowing models down on long-context tasks. Hybrid models reduce this cost by replacing most full-attention layers with linear-attention layers, but the first still dominate decoding at long contexts. We accelerate these remaining layers without any training or weight changes using combined sparse attention: each layer attends to a sliding window of recent tokens, a pinned prefix, and a fixed budget of most relevant tokens in the context. The window size and budget are found on a per-layer basis using a multi-objective search algorithm. Across six hybrid models from three families, from 4B to 397B parameters, the selected configurations preserve their baseline model's accuracy on 21 long-context datasets. Decoding 64k/256k tokens becomes up to 1.26x/2.22x faster on Qwen3.5-4B, 1.20x/2.23x on Qwen3.5-122B-A10B, and 1.16x/2.06x on Ornith-1.0-397B.",
+  "cat": "cs.CL",
+  "key": "batista2026accelerating"
+ },
+ {
+  "id": "2611.14246",
+  "title": "SinkState: On-the-Fly SVD of Recurrent States for Efficient Hybrid LLM Serving",
+  "authors": [
+   "Haolin Jiang",
+   "Weihang Li",
+   "Zhongzhu Zhou",
+   "Jinwen Pan",
+   "Santosh Pandey",
+   "Hang Liu"
+  ],
+  "date": "2026-11-10",
+  "abstract": "Hybrid models combine softmax attention with linear attention, which compresses history into fixed-size recurrent states to balance model quality and inference efficiency. However, linear attention has not pushed this compression to its limit: we find that the queries, keys, and values of linear layers concentrate in a stable, low-dimensional subspace, a phenomenon we call the linear attention sink, so each state is effectively low-rank, with a rank that varies across states. Yet existing serving systems keep these redundant states dense, reading and rewriting them in full at every decoding step, so their memory traffic grows with the batch size and dominates the decoding cost. Thus SinkState stores each recurrent state in an adaptive low-rank form throughout inference with buffered updates and a local SVD restricted to the top subspace. SinkState further consolidates the remaining components asynchronously on the CPU. On four hybrid models with Mamba-2 and Gated DeltaNet (GDN) layers, from 4B to 120B parameters, SinkState reduces the peak memory of recurrent states by up to 2.6x (1.9x on average) and speeds up decoding by up to 1.58x (1.25x on average) over Mamba-SSM and FLA, while maintaining accuracy.",
+  "cat": "cs.LG",
+  "key": "jiang2026sinkstate"
+ },
+ {
+  "id": "2612.14712",
+  "title": "Direct Mixture Optimization: Your Looped Language Model is Secretly a Finite Mixture Model",
+  "authors": [
+   "Ziqi Wei",
+   "Kexin Huang",
+   "Leheng Sheng",
+   "Junkang Wu",
+   "Jiancan Wu",
+   "Xiang Wang"
+  ],
+  "date": "2026-12-09",
+  "abstract": "Looped language models offer a natural way to allocate computation across tokens: one token can exit after a few recurrent steps while another continues looping. A learned exit head implicitly defines a distribution over depths, and each depth provides its own next-token distribution; together, they define the model's next-token distribution as a finite mixture. However, the commonly used expected-CE objectives under the exit distribution can be misaligned with this mixture's negative log-likelihood. We introduce Direct Mixture Optimization (DMO), which directly minimizes this mixture's negative log-likelihood. Across 80M-parameter models trained on WikiText-103 and 135M-parameter models trained on FineWeb-Edu, DMO alone improves language-modeling and downstream benchmark performance over expected-CE training with and without exit-distribution entropy regularization. DMO-trained models also exhibit more adaptive depth allocation and sometimes look ahead: after a correct next-token prediction at exit, additional loops can shift their top prediction to the second future token. Finally, we accelerate adaptive decoding through asynchronous exact KV cache completion, preserving the sampling distribution. With exit-depth KV cache reuse, models trained with DMO retain high fidelity to their generations with exact KV caches across both architectures, whereas this robustness is not consistently observed under entropy-regularized expected CE.",
+  "cat": "cs.CL",
+  "key": "wei2026direct"
+ }
+]

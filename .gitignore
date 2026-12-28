@@ -1,0 +1,14 @@
+# Third-party papers and figures: not ours to redistribute. papers/README.md links each on arXiv.
+*.pdf
+*.png
+# Python and run outputs
+__pycache__/
+*.pyc
+.venv/
+runs/
+checkpoints/
+*.pt
+*.safetensors
+# Secrets: never commit keys
+.env
+kaggle.json
