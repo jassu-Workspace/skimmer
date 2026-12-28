@@ -172,6 +172,7 @@ class SkimmerLM(nn.Module):
                 if plan is None:
                     out, logp, q, k = self._first_attention(x, emb, p, blk)
                     plan = self._make_plan(out, logp, modes, explore)
+                    stats["planner"] = out  # Stage B regresses its mode and replan logits
                     if self.cfg.seg_kl:  # ablation: bias off, so only the KL trains the segment scores
                         plan = Plan(plan.modes, plan.focus_idx, torch.zeros_like(plan.focus_logp))
                         rows = torch.arange(self.cfg.segment - 1, T, self.cfg.hold, device=idx.device)
