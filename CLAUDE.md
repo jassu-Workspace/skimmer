@@ -28,7 +28,7 @@ tools/ci_wait.sh                     # wait for the GitHub Actions run of HEAD
 ## Gotchas
 - fla kernels need `flash-linear-attention` and `fla-core` 0.6.2, installed with `--no-deps`.
 - On the T4, keep the GDN gate g in fp32; fp16 recurrent output is non-finite.
-- fla's naive recurrent reference takes `(q, k, v, beta, g)`; the kernels take `(q, k, v, g, beta)`.
+- fla's naive recurrent reference takes `(q, k, v, beta, g)`; the chunk kernel takes `(q, k, v, g, beta)`; `fused_recurrent` takes `(q, k, v, g, gk, gv, beta)`, so pass `beta=` by name.
 - Mode ids: LOCAL=0, FOCUS=1, GLOBAL=2, FULL=3 (`skimmer.config`).
 
 ## Task order: what runs where

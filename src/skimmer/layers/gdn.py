@@ -172,7 +172,9 @@ class GatedDeltaNet(nn.Module):
         if _use_kernels(x_t):  # fp32: the fp16 recurrent kernel gives non-finite output on the T4
             _, rec = _kernels()
             f32 = torch.float32
-            o, S = rec(*(_bthd(t, f32) for t in (q, k, v, g, beta)), initial_state=S.float(), output_final_state=True)
+            # beta by name: fused_recurrent's 5th positional argument is gk (fla 0.6.2)
+            o, S = rec(*(_bthd(t, f32) for t in (q, k, v, g)), beta=_bthd(beta, f32), initial_state=S.float(),
+                       output_final_state=True)
             o = o.transpose(1, 2).to(q.dtype)
         else:
             o, S = gdn_recurrent(q, k, v, g, beta, initial_state=S)
