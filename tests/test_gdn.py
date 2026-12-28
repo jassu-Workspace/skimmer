@@ -126,3 +126,17 @@ def test_kernel_path_matches_reference(monkeypatch):
 
 def test_no_kernels_on_cpu():
     assert not gdn._use_kernels(torch.zeros(1))
+
+
+def test_kernel_chunk_keeps_gate_fp32_under_autocast(monkeypatch):
+    seen = {}
+
+    def chunk(q, k, v, g, beta, initial_state=None, output_final_state=False):
+        seen.update(q=q.dtype, g=g.dtype)
+        return torch.zeros_like(v), None
+
+    monkeypatch.setattr(gdn, "_kernels", lambda: (chunk, None))
+    monkeypatch.setattr(gdn, "_use_kernels", lambda x: True)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        GatedDeltaNet(CFG)(torch.randn(1, 8, CFG.d_model))
+    assert seen == {"q": torch.bfloat16, "g": torch.float32}  # the T4 needs g in fp32

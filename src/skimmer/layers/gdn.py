@@ -147,7 +147,8 @@ class GatedDeltaNet(nn.Module):
         g, beta = self._gates(x)
         if mode == "chunk" and _use_kernels(x):
             chunk, _ = _kernels()
-            o, _ = chunk(*(_bthd(t, q.dtype) for t in (q, k, v, g, beta)))
+            qkv = (_bthd(t, q.dtype) for t in (q, k, v))
+            o, _ = chunk(*qkv, _bthd(g, torch.float32), _bthd(beta, q.dtype))  # g in fp32, as fla's own layer
             o = o.transpose(1, 2)
         else:
             fn = gdn_chunked if mode == "chunk" else gdn_recurrent
