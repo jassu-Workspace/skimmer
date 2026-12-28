@@ -6,8 +6,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from skimmer.config import LOCAL, ModelConfig, run_order
-from skimmer.layers.attention import Attention, KVCache, build_planned_mask
+from skimmer.config import FULL, LOCAL, ModelConfig, run_order
+from skimmer.layers.attention import Attention, KVCache, build_planned_mask, planned_keys
 from skimmer.layers.basic import RMSNorm, SwiGLU
 from skimmer.layers.gdn import GatedDeltaNet
 from skimmer.layers.moe import SkipMoE
@@ -190,6 +190,20 @@ class SkimmerLM(nn.Module):
         ]
         return DecodeState(layers)
 
+    def _decode_attn(self, t: int, modes: Tensor, focus_idx: Tensor, focus_logp: Tensor) -> dict:
+        """Attention kwargs for decode position t: skip (all LOCAL), the mask (some row FULL), or gathered keys."""
+        m = modes.tolist()  # the one host sync per step
+        local, n_sum = modes == LOCAL, (t + 1) // self.cfg.segment
+        if all(x == LOCAL for x in m):
+            return {"skip": True, "local_rows": local}
+        if FULL in m:
+            mask, _ = build_planned_mask(
+                torch.tensor([t], device=modes.device), t + 1, modes[:, None], focus_idx[:, None], focus_logp[:, None],
+                n_sum, self.cfg, self.embed.weight.dtype,
+            )
+            return {"attn_mask": mask, "local_rows": local}
+        return {"keys": planned_keys(t, modes, focus_idx, focus_logp, n_sum, self.cfg), "local_rows": local}
+
     @torch.no_grad()
     def step(self, idx_t: Tensor, state: DecodeState, plan: Plan | None = None) -> tuple[Tensor, DecodeState]:
         """Decode one token. L4 needs the plan (B, T_total) from the caller in this phase."""
@@ -198,13 +212,7 @@ class SkimmerLM(nn.Module):
         if self.planner is not None:
             if plan is None:
                 raise ValueError("L4 decode needs a plan; online planning in step comes with the Phase 2 work")
-            sl = slice(t, t + 1)
-            mask, _ = build_planned_mask(
-                torch.tensor([t], device=idx_t.device), t + 1, plan.modes[:, sl], plan.focus_idx[:, sl],
-                plan.focus_logp[:, sl], (t + 1) // self.cfg.segment, self.cfg, self.embed.weight.dtype,
-            )
-            local = plan.modes[:, t] == LOCAL
-            attn = {"attn_mask": mask, "local_rows": local, "skip": bool(local.all())}
+            attn = self._decode_attn(t, plan.modes[:, t], plan.focus_idx[:, t], plan.focus_logp[:, t])
         layer = iter(range(len(state.layers)))
 
         def run(blk, x, p):

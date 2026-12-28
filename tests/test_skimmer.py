@@ -110,3 +110,20 @@ def test_forward_returns_the_plan_it_used():
     plan = out.stats["plan"]
     assert plan.modes.shape == (2, T)
     assert torch.allclose(model(idx, plan=plan).logits, out.logits, atol=1e-5)
+
+
+def test_decode_gather_path_equals_parallel(monkeypatch):
+    torch.manual_seed(0)
+    model = SkimmerLM(CFG).eval()
+    idx = torch.randint(0, 256, (2, T))
+    p = random_plan(2, seed=7)
+    plan = Plan(p.modes.clamp(max=GLOBAL), p.focus_idx, p.focus_logp)  # no FULL
+    full = model(idx, plan=plan).logits
+
+    def no_mask(*a, **k):
+        raise AssertionError("mask path used without a FULL row")
+
+    monkeypatch.setattr("skimmer.model.build_planned_mask", no_mask)
+    state = model.init_state(2, max_len=T)
+    steps = [model.step(idx[:, t], state, plan=plan)[0] for t in range(T)]
+    assert torch.allclose(torch.stack(steps, dim=1), full, atol=1e-4)

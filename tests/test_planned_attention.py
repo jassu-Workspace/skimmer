@@ -5,7 +5,7 @@ import torch
 import skimmer.layers.attention as attn_mod
 from skimmer.config import FOCUS, FULL, GLOBAL, LOCAL, preset
 from skimmer.counters import kv_tokens
-from skimmer.layers.attention import Attention, KVCache, build_planned_mask
+from skimmer.layers.attention import Attention, KVCache, build_planned_mask, planned_keys
 from skimmer.planner import closed_segments
 
 CFG = replace(preset("TINY", "L4"), segment=16, local=8, sinks=2, focus_k=2)
@@ -219,3 +219,22 @@ def test_cached_summaries_match_index():
     assert cache.n_sum == 70 // G
     assert torch.allclose(cache.sk[:, :, : cache.n_sum], sk, atol=1e-6)
     assert torch.allclose(cache.sv[:, :, : cache.n_sum], sv, atol=1e-6)
+
+
+def test_planned_keys_match_mask():
+    B, T = 2, 70
+    modes, fi, fl = random_plan(B, T, seed=4)
+    modes = modes.clamp(max=GLOBAL)  # no FULL rows
+    low = torch.finfo(torch.float32).min
+    for t in range(T):
+        n_sum = (t + 1) // G
+        mask, _ = build_planned_mask(torch.tensor([t]), t + 1, modes[:, t : t + 1], fi[:, t : t + 1],
+                                     fl[:, t : t + 1], n_sum, CFG, torch.float32)
+        pos, bias = planned_keys(t, modes[:, t], fi[:, t], fl[:, t], n_sum, CFG)
+        dense = torch.full((B, t + 1 + n_sum), low)
+        tok = bias[:, : pos.shape[1]]
+        for b in range(B):
+            ok = tok[b] > low
+            dense[b, pos[b, ok]] = tok[b, ok]
+            dense[b, t + 1 :] = bias[b, pos.shape[1] :]
+        assert torch.equal(dense, mask[:, 0, 0]), t

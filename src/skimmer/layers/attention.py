@@ -83,6 +83,36 @@ def build_planned_mask(
     return mask, kv_count
 
 
+def planned_keys(
+    t: int, modes: Tensor, focus_idx: Tensor, focus_logp: Tensor, n_sum: int, cfg: ModelConfig
+) -> tuple[Tensor, Tensor]:
+    """Keys one decode position t reads, gathered instead of masked; same rule as build_planned_mask.
+
+    modes (B,), focus_idx and focus_logp (B, k); no row may be FULL (the caller sends FULL rows to the mask path).
+    Returns pos (B, sinks + local + k*G) token positions in [0, t] and bias (B, len(pos) + n_sum) float32: 0 or
+    the FOCUS log p for allowed keys, finfo.min for the rest. Columns: sinks, window, focus slots, summaries."""
+    dev, G = modes.device, cfg.segment
+    low = torch.finfo(torch.float32).min
+    sinks = torch.arange(cfg.sinks, device=dev)[None]
+    window = torch.arange(t - cfg.local + 1, t + 1, device=dev)[None]
+    focus = (focus_idx[..., None] * G + torch.arange(G, device=dev)).flatten(1)  # (B, k*G)
+    local = (modes == LOCAL)[:, None]
+    ok_sinks = (sinks <= t) & ~local
+    ok_window = (window >= 0) & torch.where(local, window == t, window >= cfg.sinks)  # LOCAL reads only t; below sinks is a sink
+    in_window = (focus < cfg.sinks) | (focus > t - cfg.local)
+    used = (focus_idx >= 0).repeat_interleave(G, dim=1)
+    ok_focus = (modes == FOCUS)[:, None] & used & ~in_window & (focus <= t)
+    zero = torch.zeros((), device=dev)
+    tok_bias = torch.cat((
+        torch.where(ok_sinks, zero, low).expand(len(modes), -1),
+        torch.where(ok_window, zero, low).expand(len(modes), -1),
+        torch.where(ok_focus, focus_logp.repeat_interleave(G, dim=1), low),
+    ), dim=1)
+    summaries = torch.where((modes == GLOBAL)[:, None], zero, low).expand(-1, n_sum)
+    pos = torch.cat((sinks.expand(len(modes), -1), window.expand(len(modes), -1), focus), dim=1).clamp(0, t)
+    return pos, torch.cat((tok_bias, summaries), dim=1)
+
+
 class Attention(nn.Module):
     def __init__(self, cfg: ModelConfig, use_rope: bool, planned: bool = False):
         super().__init__()
@@ -133,10 +163,11 @@ class Attention(nn.Module):
         attn_mask: Tensor | None = None,
         local_rows: Tensor | None = None,
         skip: bool = False,
+        keys: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
         """Decode one token. The new K/V always enter the cache. skip=True (every row LOCAL) runs no attention.
         attn_mask (B, 1, 1, L [+ S]) is a planned mask from build_planned_mask over the cache (and its summaries)."""
-        return self.attend(self.cache_step(x_t, cache), cache, attn_mask, local_rows, skip)
+        return self.attend(self.cache_step(x_t, cache), cache, attn_mask, local_rows, skip, keys)
 
     def cache_step(self, x_t: Tensor, cache: KVCache) -> Tensor:
         """Append the new token's K/V (and, when a segment closes, its summary). Returns the token's q."""
@@ -150,12 +181,20 @@ class Attention(nn.Module):
 
     def attend(
         self, q: Tensor, cache: KVCache, attn_mask: Tensor | None = None, local_rows: Tensor | None = None,
-        skip: bool = False,
+        skip: bool = False, keys: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
+        """Attention for one decode token: over the cache with attn_mask, or over the gathered keys=(pos, bias)."""
         if skip:
             return q.new_zeros(q.shape[0], 1, self.o.out_features)
-        k, v = cache.k[:, :, : cache.length], cache.v[:, :, : cache.length]
-        if attn_mask is not None and attn_mask.shape[-1] != k.shape[2]:  # GLOBAL: summary columns follow the tokens
+        if keys is not None:
+            pos, bias = keys
+            at = pos[:, None, :, None].expand(-1, cache.k.shape[1], -1, cache.k.shape[3])
+            k = torch.cat((cache.k.gather(2, at), cache.sk[:, :, : cache.n_sum]), dim=2)
+            v = torch.cat((cache.v.gather(2, at), cache.sv[:, :, : cache.n_sum]), dim=2)
+            attn_mask = bias[:, None, None, :]
+        else:
+            k, v = cache.k[:, :, : cache.length], cache.v[:, :, : cache.length]
+        if keys is None and attn_mask is not None and attn_mask.shape[-1] != k.shape[2]:  # GLOBAL: summary columns follow the tokens
             if attn_mask.shape[-1] - k.shape[2] != cache.n_sum:
                 raise ValueError(f"mask has {attn_mask.shape[-1]} keys, cache has {k.shape[2]} + {cache.n_sum} summaries")
             k = torch.cat((k, cache.sk[:, :, : cache.n_sum]), dim=2)
