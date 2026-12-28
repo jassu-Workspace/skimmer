@@ -28,8 +28,8 @@ def pack(pairs: Sequence[tuple[list[int], list[int]]], pad: int = 0) -> tuple[Te
 @torch.no_grad()
 def answer_logprobs(model: Callable, ids: Tensor, answer_mask: Tensor, **fwd) -> tuple[Tensor, Tensor, Tensor]:
     """Per row: summed log p of the answer tokens, whether every answer token is the argmax, and the mean top
-    probability over the answer positions. The logits at t - 1 score the token at t."""
-    logp = model(ids, **fwd).logits[:, :-1].float().log_softmax(-1)
+    probability over the answer positions. The logits at t - 1 score the token at t, so the last token is never fed."""
+    logp = model(ids[:, :-1], **fwd).logits.float().log_softmax(-1)
     tgt, m = ids[:, 1:], answer_mask[:, 1:]
     tok_lp = logp.gather(-1, tgt[..., None]).squeeze(-1)
     top_lp, top = logp.max(-1)

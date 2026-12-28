@@ -14,17 +14,10 @@ def byte_encode(s):
     return list(s.encode())
 
 
-def oracle(wrong_on=None):
-    """A fake model that predicts the next input token with certainty, except it says 'y' where the truth is
-    `wrong_on`."""
-
-    def run(ids, **_):
-        nxt = torch.cat((ids[:, 1:], ids[:, :1]), 1)
-        if wrong_on is not None:
-            nxt = torch.where(nxt == ord(wrong_on), ord("y"), nxt)
-        return SimpleNamespace(logits=F.one_hot(nxt, 256).float() * 50)
-
-    return run
+def oracle(ids, **_):
+    """A causal fake model, certain that the next byte is the current byte + 1; after 'w' it says 'y' (wrong)."""
+    nxt = torch.where(ids == ord("w"), ord("y"), (ids + 1) % 256)
+    return SimpleNamespace(logits=F.one_hot(nxt, 256).float() * 50)
 
 
 def test_answer_logprobs_match_manual():
@@ -51,20 +44,20 @@ def test_batch_padding_does_not_change_scores():
 
 
 def test_accuracy_needs_every_answer_token():
-    ids, mask = pack([(byte_encode("Q:"), byte_encode(" ab")), (byte_encode("Q:"), byte_encode(" xb"))])
-    _, right, top = answer_logprobs(oracle("x"), ids, mask)
+    ids, mask = pack([(byte_encode("ab"), byte_encode("cd")), (byte_encode("uv"), byte_encode("wx"))])
+    _, right, top = answer_logprobs(oracle, ids, mask)
     assert right.tolist() == [True, False]  # one wrong token makes the whole answer wrong
     assert (top > 0.99).all()
 
 
 def test_score_examples_counts_confident_wrong():
-    exs = [Example("Q:", " ab"), Example("Q:", " xb"), Example("R:", " cd")]
-    out = score_examples(oracle("x"), byte_encode, exs, batch_size=2)
+    exs = [Example("ab", "cd"), Example("uv", "wx"), Example("lm", "no")]
+    out = score_examples(oracle, byte_encode, exs, batch_size=2)
     assert out == {"accuracy": 2 / 3, "confident_wrong": 1 / 3, "n": 3}
 
 
 def test_empty_inputs_rejected():
     with pytest.raises(ValueError):
-        score_examples(oracle(), byte_encode, [])
+        score_examples(oracle, byte_encode, [])
     with pytest.raises(ValueError):
         pack([([1], [])])
