@@ -12,3 +12,4 @@ checkpoints/
 # Secrets: never commit keys
 .env
 kaggle.json
+.superpowers/

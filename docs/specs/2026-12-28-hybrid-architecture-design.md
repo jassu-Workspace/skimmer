@@ -113,16 +113,19 @@ Rejected by evidence: per-token early exit and ACT halting. Both lose past about
 | FULL | the whole KV cache (fallback, and during prefill) | N |
 
 **Planner head.**
-- **Input:** the previous token's final hidden state and the current token's embedding. Both are known before the step, so the decision needs no recompute.
+- **Input (changed 2026-12-28, author approved):** `h_pre`, the hidden state entering the *first* attention layer at position t (the output of the first three GDN layers), plus the current token's embedding.
+  - Both are causal and plan-independent, so parallel training stays non-circular.
+  - At decode, both are computed before the first attention layer of the same step, so there is no recompute.
+  - The earlier input, the previous token's *final* hidden state, made training circular.
 - **Body:** a 2-layer MLP. It outputs three things:
   - mode logits;
-  - a planner query, scored against the top attention layer's segment index to pick FOCUS segments;
+  - a planner query, scored against the *first* attention layer's segment index to pick FOCUS segments;
   - a replan probability.
 - **Holding the plan:** the plan stays fixed until the replan probability exceeds θ or H=64 tokens pass. Segment scoring, an O(N/G) cost, runs only at replan points.
 
 **Segment scores are trained by the LM loss, not by an auxiliary loss.**
 - **Why:** NSA (2502.11089 §6.1, Fig. 7) found that block scores trained with a separate KL loss against pooled attention scores gave a worse loss than native selection. A heuristic Quest-style selector was also worse.
-- **Score:** p_seg = softmax over all closed segments of (planner query · segment summary key). Here the summary keys come from the top attention layer.
+- **Score:** p_seg = softmax over all closed segments of (planner query · segment summary key). Here the summary keys come from the first attention layer (changed 2026-12-28 with the planner input).
 - **Selection:** FOCUS takes the top-k segments by p_seg.
 - **Score in the forward pass:** in every attention layer, add log p_seg as a bias to the attention logits of each token in a chosen segment. Sink and local tokens get bias 0. The LM loss then trains p_seg directly, as in HiLS (2607.02980) and DashAttention (2605.18753).
 - **No softmax over the chosen k only:** p_seg is normalized over all segments, so the gradient also reaches segments that were not chosen.
@@ -150,7 +153,7 @@ Rejected by evidence: per-token early exit and ACT halting. Both lose past about
 embed → [GDN, GDN, GDN, ATTN(NoPE, planned)] × B
 FFN in every block = Skip-MoE; middle group of 4 layers looped ×2
 middle FFN of 1–3 blocks → shared PK memory
-Scope Planner reads h_{t−1} + E(x_t), sets the mode for all ATTN layers
+Scope Planner reads h_pre (input of the first ATTN layer) + E(x_t), sets the mode for all ATTN layers
 → RMSNorm → tied LM head
 ```
 
