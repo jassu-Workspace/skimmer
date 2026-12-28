@@ -1,9 +1,8 @@
 from dataclasses import replace
 
 import pytest
-from torch import nn
-
 from skimmer.config import ModelConfig, count_params, preset, run_order
+from torch import nn
 
 ARCHS = ["L0", "L1", "L2", "L3", "L4"]
 
