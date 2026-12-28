@@ -205,3 +205,17 @@ def test_mask_follows_query_dtype_under_autocast(monkeypatch):
         out = model(torch.randint(0, 256, (1, 40)))
     assert seen and all(m is None or m == q for q, m in seen)
     assert out.logits.float().isfinite().all()
+
+
+def test_cached_summaries_match_index():
+    torch.manual_seed(0)
+    attn = Attention(CFG, use_rope=False, planned=True)
+    cache = KVCache.empty(2, CFG, max_len=70)
+    x = torch.randn(2, 70, CFG.d_model)
+    with torch.no_grad():
+        for t in range(70):
+            attn.step(x[:, t : t + 1], cache, skip=True)
+        sk, sv = attn.seg_index(cache.k[:, :, :70], cache.v[:, :, :70])
+    assert cache.n_sum == 70 // G
+    assert torch.allclose(cache.sk[:, :, : cache.n_sum], sk, atol=1e-6)
+    assert torch.allclose(cache.sv[:, :, : cache.n_sum], sv, atol=1e-6)

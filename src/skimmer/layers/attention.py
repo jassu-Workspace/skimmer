@@ -16,11 +16,21 @@ class KVCache:
     k: Tensor  # (B, Hkv, Tmax, D)
     v: Tensor
     length: int = 0
+    sk: Tensor | None = None  # (B, Hkv, Tmax // G, D): summaries of closed segments, filled by planned layers
+    sv: Tensor | None = None
+    n_sum: int = 0
 
     @classmethod
     def empty(cls, batch: int, cfg: ModelConfig, max_len: int, device=None, dtype=torch.float32) -> "KVCache":
-        shape = (batch, cfg.n_kv_heads, max_len, cfg.head_dim)
-        return cls(torch.zeros(shape, device=device, dtype=dtype), torch.zeros(shape, device=device, dtype=dtype))
+        def z(n: int) -> Tensor:
+            return torch.zeros(batch, cfg.n_kv_heads, n, cfg.head_dim, device=device, dtype=dtype)
+
+        return cls(z(max_len), z(max_len), sk=z(max_len // cfg.segment), sv=z(max_len // cfg.segment))
+
+    def add_summary(self, sk_t: Tensor, sv_t: Tensor) -> None:
+        self.sk[:, :, self.n_sum] = sk_t[:, :, 0]
+        self.sv[:, :, self.n_sum] = sv_t[:, :, 0]
+        self.n_sum += 1
 
     def append(self, k_t: Tensor, v_t: Tensor) -> None:
         if self.length >= self.k.shape[2]:
@@ -126,12 +136,30 @@ class Attention(nn.Module):
     ) -> Tensor:
         """Decode one token. The new K/V always enter the cache. skip=True (every row LOCAL) runs no attention.
         attn_mask (B, 1, 1, L [+ S]) is a planned mask from build_planned_mask over the cache (and its summaries)."""
+        return self.attend(self.cache_step(x_t, cache), cache, attn_mask, local_rows, skip)
+
+    def cache_step(self, x_t: Tensor, cache: KVCache) -> Tensor:
+        """Append the new token's K/V (and, when a segment closes, its summary). Returns the token's q."""
         q, k_t, v_t = self._qkv(x_t, torch.tensor([cache.length], device=x_t.device))
         cache.append(k_t, v_t)
+        G = self.seg_index.G if self.seg_index is not None else 0
+        if G and cache.length % G == 0:
+            L = cache.length
+            cache.add_summary(*self.seg_index(cache.k[:, :, L - G : L], cache.v[:, :, L - G : L]))
+        return q
+
+    def attend(
+        self, q: Tensor, cache: KVCache, attn_mask: Tensor | None = None, local_rows: Tensor | None = None,
+        skip: bool = False,
+    ) -> Tensor:
         if skip:
-            return x_t.new_zeros(x_t.shape)
+            return q.new_zeros(q.shape[0], 1, self.o.out_features)
         k, v = cache.k[:, :, : cache.length], cache.v[:, :, : cache.length]
-        k, v = self._with_summaries(k, v, attn_mask)
+        if attn_mask is not None and attn_mask.shape[-1] != k.shape[2]:  # GLOBAL: summary columns follow the tokens
+            if attn_mask.shape[-1] - k.shape[2] != cache.n_sum:
+                raise ValueError(f"mask has {attn_mask.shape[-1]} keys, cache has {k.shape[2]} + {cache.n_sum} summaries")
+            k = torch.cat((k, cache.sk[:, :, : cache.n_sum]), dim=2)
+            v = torch.cat((v, cache.sv[:, :, : cache.n_sum]), dim=2)
         mask = None if attn_mask is None else attn_mask.to(q.dtype)
         y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=self.hkv != self.h)
         return self._zero_local(self._out(y), None if local_rows is None else local_rows[:, None])
