@@ -11,6 +11,7 @@ from skimmer.layers.attention import Attention, KVCache
 from skimmer.layers.basic import RMSNorm, SwiGLU
 from skimmer.layers.gdn import GatedDeltaNet
 from skimmer.layers.moe import SkipMoE
+from skimmer.layers.pkm import ProductKeyMemory
 
 
 @dataclass
@@ -48,7 +49,7 @@ class Block(nn.Module):
         if isinstance(self.ffn, SkipMoE):
             y, aux, _ = self.ffn(h, p)
             return y, aux
-        return self.ffn(h), h.new_zeros(())
+        return self.ffn(h), h.new_zeros(())  # SwiGLU or the shared ProductKeyMemory
 
     def forward(self, x: Tensor, p: int = 0) -> tuple[Tensor, Tensor]:
         x = x + self.mixer(self.norms1[p](x))
@@ -78,6 +79,13 @@ class SkimmerLM(nn.Module):
         self.groups = nn.ModuleList(
             nn.ModuleList(Block(cfg, kind, passes[g]) for kind in layer_kinds(cfg)) for g in range(n_physical)
         )
+        if cfg.pkm_blocks:  # one shared memory replaces the FFN of the listed physical layers (spec C5)
+            physical = [blk for group in self.groups for blk in group]
+            if max(cfg.pkm_blocks) >= len(physical):
+                raise ValueError(f"pkm_blocks {cfg.pkm_blocks} out of range for {len(physical)} physical layers")
+            self.pkm = ProductKeyMemory(cfg.d_model, cfg.pkm_sub_keys, cfg.pkm_topk)
+            for i in cfg.pkm_blocks:
+                physical[i].ffn = self.pkm
         # second-pass input = first-pass output + beta * group input (spec C4 anchor, init 0.1)
         self.loop_beta = nn.Parameter(torch.tensor(0.1)) if cfg.loop_middle else None
         self.norm = RMSNorm(cfg.d_model)
