@@ -1,4 +1,4 @@
-"""Phase 2b XS run on Kaggle (2x T4): Stage A, then Stage B and C for each λ, then the go/no-go gate.
+"""Phase 2b XS run on Kaggle (2x T4): Stage A, then Stage B and C for each λ, then the go/no-go gate (against Stage A).
 
     python kaggle/xs-planner/xs_planner.py --a_tokens N
 
@@ -57,6 +57,7 @@ def main(argv=None) -> None:
     p.add_argument("--b_tokens", type=int, help="default: 10%% of --a_tokens")
     p.add_argument("--c_tokens", type=int, help="default: 5%% of --a_tokens")
     p.add_argument("--lams", type=float, nargs="+", default=[0.0, 0.02, 0.05])
+    p.add_argument("--c_lr", type=float, default=2e-4, help="Stage C peak lr: Stage A's final lr (2e-3 degraded the model)")
     p.add_argument("--size", default="XS")
     p.add_argument("--device", default="cuda")
     p.add_argument("--nproc", type=int, default=2)
@@ -94,12 +95,12 @@ def main(argv=None) -> None:
         return out
 
     a = stage("A", args.a_tokens)
-    c_runs = []
+    b_runs, c_runs = [], []
     for lam in args.lams:
-        b = stage(f"B_lam{lam}", b_tokens, "--stage", "B", "--init", str(a / "ckpt.pt"), "--lam", str(lam))
-        # --lam on Stage C only labels the run for tools/gate.py; Stage C does not use it
-        c_runs.append(stage(f"C_lam{lam}", c_tokens, "--stage", "C", "--init", str(b / "ckpt.pt"), "--lam", str(lam)))
-    r = subprocess.run([sys.executable, str(REPO / "tools" / "gate.py"), *map(str, c_runs)], check=False)
+        b_runs.append(stage(f"B_lam{lam}", b_tokens, "--stage", "B", "--init", str(a / "ckpt.pt"), "--lam", str(lam)))
+        c_runs.append(stage(f"C_lam{lam}_lr{args.c_lr}", c_tokens, "--stage", "C", "--init", str(b_runs[-1] / "ckpt.pt"),
+                            "--lr", str(args.c_lr)))
+    r = subprocess.run([sys.executable, str(REPO / "tools" / "gate.py"), *map(str, [a, *b_runs, *c_runs])], check=False)
     if r.returncode:
         sys.exit(1)
     print("XS PLANNER DONE", flush=True)

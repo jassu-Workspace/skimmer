@@ -36,3 +36,24 @@ def test_restore_runs_copies_only_finished_stages(tmp_path):
     xs.restore_runs([tmp_path], runs)
     assert xs.done(runs / "A") and (runs / "A" / "ckpt.pt").read_bytes() == b"x"
     assert not (runs / "B_lam0.0").exists()
+
+
+def test_stage_c_low_lr_new_dir_and_gate_sees_a_b_c(tmp_path, monkeypatch):
+    inputs(tmp_path)
+    calls = []
+
+    def fake_run(cmd, check):
+        calls.append(cmd)
+        if "skimmer.train" in cmd:
+            out = Path(cmd[cmd.index("--out") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "log.jsonl").write_text('{"event": "done"}\n')
+        return type("R", (), {"returncode": 0})()
+
+    monkeypatch.setattr(xs.subprocess, "run", fake_run)
+    xs.main(["--a_tokens", "100", "--lams", "0.05", "--nproc", "1", "--inputs", str(tmp_path), "--work", str(tmp_path / "w")])
+    train = [c for c in calls if "skimmer.train" in c]
+    assert [Path(c[c.index("--out") + 1]).name for c in train] == ["B_lam0.05", "C_lam0.05_lr0.0002"]  # A restored
+    c = train[1]
+    assert c[c.index("--lr") + 1] == "0.0002" and c[c.index("--stage") + 1] == "C"
+    assert [Path(p).name for p in calls[-1][2:]] == ["A", "B_lam0.05", "C_lam0.05_lr0.0002"]
