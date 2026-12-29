@@ -90,7 +90,9 @@ Two plans: [2a GPU port and fast decode](2026-12-28-skimmer-2a-gpu-port-and-deco
    - the fallback is too slow to train with.
    - Still to do: prove correctness against our reference, and retest the earlier illegal-memory-access case.
 2. Measure throughput and memory for L0–L4 at S. **Re-estimate the whole schedule from these real numbers.**
-3. Fix the token budget per S run: about 0.8–1B tokens, roughly 20–25 tokens per parameter, the same for every model.
+   - **Done 2026-12-29.** GPU check (T4, S, seq 2048, per GPU): L0 7,843, L1 11,655, L2 10,929, L3 10,691, L4 10,350 tok/s; peak 11.05 / 7.69 / 7.42 / 7.75 / 7.86 GB. Kaggle: ~30 GPU h/week, 12 h sessions. Estimate at 4K (L0 ×0.75, hybrids ×0.92, 2 GPUs ×1.8): one hybrid S run of 0.5B tokens ~8 h, one L0 run ~13 h (one resume); Phases 3–5 (~4 L0 + ~25 hybrid run-equivalents, rivals and ablations at 1 seed) ~250 GPU h ≈ 8 weeks. 0.8B would take ~13 weeks, 1B ~17.
+   - Check the estimate from the first 4K LR-sweep runs before the 12 main runs.
+3. Fix the token budget per S run: **0.5B tokens, the same for every model** (author's choice 2026-12-29, to keep the 8-week schedule; was 0.8–1B). Models are less trained than 20–25 tokens per parameter, so absolute scores are lower; the comparison stays fair.
 4. Train XS with the planner.
 5. Decode speed fixes, from the 2026-12-28 profile (README figures). TINY, CPU, 1 thread: L4 4.96 ms/token against L0 1.86 ms at a 2000-token context. GDN takes ~50%, Skip-MoE ~19%. One token runs 962 ops, 48 of them `nonzero` host syncs.
    - Skip-MoE: run only the chosen experts, with no host sync per expert (stacked expert weights, gathered by slot id). Same outputs as now.
