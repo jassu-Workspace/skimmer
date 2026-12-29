@@ -29,6 +29,7 @@ def fake(val, calls, finish=True):
         if finish:
             recs.append({"event": "done"})
         (out / "log.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+        (out / "ckpt.pt").write_bytes(b"x")
         return type("R", (), {"returncode": 0})()
     return run
 
@@ -65,6 +66,8 @@ def test_sweep_then_main_runs_use_best_lr_and_gate_passes(tmp_path, monkeypatch,
         assert float(c[c.index("--lr") + 1]) == best[c[c.index("--arch") + 1]]
         assert c[c.index("--tokens") + 1] == "500000000" and c[c.index("--seq") + 1] == "4096"
     assert capsys.readouterr().out.strip().splitlines()[-1].startswith("PHASE3 GATE PASS")
+    runs = tmp_path / "w" / "runs"
+    assert not list(runs.glob("sweep_*/ckpt.pt")) and len(list(runs.glob("L*_s*/ckpt.pt"))) == 12  # 20 GB output cap
 
 
 def test_diverged_sweep_run_never_best(tmp_path, monkeypatch):

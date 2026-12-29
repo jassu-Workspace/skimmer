@@ -86,6 +86,8 @@ def main(argv=None) -> None:
         if not ok:
             raise SystemExit(f"sweep {arch}: every lr diverged: {res}")
         best[arch] = min(ok, key=ok.get)
+        for lr in args.lrs:  # only the logs are needed now; checkpoints would fill Kaggle's 20 GB output
+            (runs / f"sweep_{arch}_lr{lr}" / "ckpt.pt").unlink(missing_ok=True)
         tok_s = last(runs / f"sweep_{arch}_lr{best[arch]}", "tok_per_s")
         hours = args.tokens / tok_s / 3600
         print(json.dumps({"sweep": arch, "val_loss": res, "best_lr": best[arch], "tok_per_s": round(tok_s),
