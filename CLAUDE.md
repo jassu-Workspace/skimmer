@@ -45,8 +45,8 @@ Mark a step Done when it finishes. The details for each phase are in the master 
 9. Phase 0 synthetic-mix run (~5 min), save as dataset `skimmer-synth` — Kaggle CPU (author) — Done (run, 429 s)
 10. Phase 2a GPU check — Kaggle GPU (author) — Done (kernels, train step, throughput PASS; decode/DDP rerun in `kaggle/phase2/phase2.ipynb`)
 11. Phase 2b planner training build (Stage B/C) — Laptop CPU — Done (branch `skimmer-2b`)
-12. Phase 2b XS planner run and go/no-go gate — Kaggle GPU (author) — Next: `kaggle/phase2/phase2.ipynb` (GPU check + XS run, one notebook)
-13. Phase 3 ladder: LR sweep, then L0–L3 × 3 seeds — Kaggle GPU (author); Claude reads the logs on Laptop CPU
+12. Phase 2b XS planner run and go/no-go gate — Kaggle GPU (author) — GPU check rerun PASS; XS rerun running (`kaggle/phase2/phase2.ipynb`)
+13. Phase 3 ladder: LR sweep, then L0–L3 × 3 seeds — Kaggle GPU (author); Claude reads the logs on Laptop CPU — Ready: `kaggle/phase3/phase3.ipynb`
 14. Phase 4 Skimmer A→B→C, rivals, ablations, λ sweep — Kaggle GPU (author)
 15. Phase 5 8K check and full eval — Kaggle GPU (author); statistics on Laptop CPU
 16. Phase 6 benchmark script, CUDA graphs for L0 and L4, `M500` 0.5B preset — Laptop CPU
