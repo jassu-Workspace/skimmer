@@ -153,6 +153,9 @@ class Attention(nn.Module):
         q, k, v = self._qkv(x, torch.arange(x.shape[1], device=x.device))
         k, v = self._with_summaries(k, v, attn_mask)
         mask = None if attn_mask is None else attn_mask.to(q.dtype)  # autocast: q is fp16/bf16, the mask fp32
+        if mask is not None and mask.requires_grad and not q.requires_grad:
+            # Stage B: efficient CUDA SDPA keeps the LSE its bias backward needs only when q, k or v need a grad
+            q = q.detach().requires_grad_()
         y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, is_causal=mask is None, enable_gqa=self.hkv != self.h)
         return self._zero_local(self._out(y), local_rows)
 

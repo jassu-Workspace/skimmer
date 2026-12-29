@@ -238,3 +238,22 @@ def test_planned_keys_match_mask():
             dense[b, pos[b, ok]] = tok[b, ok]
             dense[b, t + 1 :] = bias[b, pos.shape[1] :]
         assert torch.equal(dense, mask[:, 0, 0]), t
+
+
+def test_bias_only_grad_gives_sdpa_a_grad_query(monkeypatch):
+    """Stage B: only the FOCUS bias needs a gradient. PyTorch's efficient CUDA SDPA keeps its LSE only when q, k or v
+    need one, and its bias backward then fails ("LSE is not correctly aligned"), so q must need one too."""
+    seen, real = [], torch.nn.functional.scaled_dot_product_attention
+
+    def spy(q, k, v, **kw):
+        seen.append(q.requires_grad)
+        return real(q, k, v, **kw)
+
+    monkeypatch.setattr(attn_mod.F, "scaled_dot_product_attention", spy)
+    cfg = preset("TINY", "L4")
+    layer = Attention(cfg, use_rope=False, planned=True).requires_grad_(False)
+    x = torch.randn(1, 16, cfg.d_model)
+    bias = torch.zeros(1, 1, 16, 16, requires_grad=True)
+    mask = torch.where(torch.ones(16, 16, dtype=torch.bool).tril(), bias, torch.finfo(torch.float32).min)
+    layer(x, attn_mask=mask).sum().backward()
+    assert seen == [True] and bias.grad is not None

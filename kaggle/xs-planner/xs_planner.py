@@ -21,6 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 def link_data(roots: list[Path], data: Path) -> Path:
     """One data dir: symlinks to the web shards and the synth shard, plus the synth dataset's meta.json."""
     metas = [m.resolve() for r in roots for m in r.glob("**/meta.json")]  # absolute: links resolve from data/
+    metas = [m for m in metas if not (m.parent.parent / "runs").is_dir()]  # an earlier version's output, not a dataset
     synth = [m for m in metas if "synth_shards" in json.loads(m.read_text())]
     web = [m for m in metas if m not in synth and "train_shards" in json.loads(m.read_text())]
     if len(synth) != 1 or len(web) != 1:
@@ -35,6 +36,14 @@ def link_data(roots: list[Path], data: Path) -> Path:
         (data / name).symlink_to(synth[0].parent / name)
     shutil.copy(synth[0], data / "meta.json")
     return data
+
+
+def restore_runs(roots: list[Path], runs: Path) -> None:
+    """Copy finished stages from an earlier version's output, added as input, so this run skips them."""
+    for log in sorted(p for r in roots for p in r.glob("**/runs/*/log.jsonl")):
+        if done(log.parent) and not (runs / log.parent.name).exists():
+            shutil.copytree(log.parent, runs / log.parent.name)
+            print(f"{log.parent.name}: restored from {log.parent}", flush=True)
 
 
 def done(out: Path) -> bool:
@@ -63,6 +72,7 @@ def main(argv=None) -> None:
     work, deadline = Path(args.work), time.time() + args.hours * 3600
     data = link_data([Path(r) for r in args.inputs], work / "data")
     runs = work / "runs"
+    restore_runs([Path(r) for r in args.inputs], runs)
     launch = [sys.executable, "-m", "torch.distributed.run", "--nproc_per_node", str(args.nproc)] if args.nproc > 1 \
         else [sys.executable]
 
