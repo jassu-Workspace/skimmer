@@ -14,3 +14,9 @@ checkpoints/
 .env
 kaggle.json
 .superpowers/
+# Our own paper PDFs are kept; LaTeX build files are not
+!paper/*.pdf
+paper/*.aux
+paper/*.log
+paper/*.blg
+paper/*.out

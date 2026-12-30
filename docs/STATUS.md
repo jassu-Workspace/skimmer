@@ -27,6 +27,8 @@
 
 **Phase 3 built 2026-12-29** ([plan](superpowers/plans/2026-12-29-skimmer-3-ladder.md)): `kaggle/phase3/phase3.ipynb` + `phase3.py` = LR sweep (1e-3/2e-3/4e-3, 30M tokens, seed 0) → L0–L3 × seeds 0–2 at S, 4K, 0.5B tokens → gate L1 ≤ 1.02 × L0. Resumes across 12 h versions. CPU dry run (TINY, DDP 2) PASS, incl. resume. Visit 1 (2026-12-29, git 8070fac) OOM at step 0 of sweep_L0_lr0.001: `enable_gqa` makes torch 2.11 SDPA use the math kernel on T4 (no Flash), T×T fp32 scores = 1 GiB per layer. Fixed: training forward expands K/V to the query heads (efficient kernel). `main` fast-forwarded to 1bb72cc (author yes, 2026-12-30, CI PASS); visit 1 rerun next. L0 tok/s from the GPU check used the math kernel: re-measure.
 
+**Paper draft 2026-12-30:** `paper/skimmer.tex` (IEEEtran 2-column, 8 pp, 16 figures drawn in TikZ/pgfplots) → `paper/skimmer.pdf` (colour) and `paper/skimmer-bw.pdf` (print). Build: `~/.local/bin/tectonic paper/skimmer.tex` (Tectonic 0.17.0). Measured numbers: XS run 3, GPU check, TINY CPU bench; projections marked. Progress report for the author's department, not the final paper.
+
 **Open (author, 2026-12-29):** rented GPU to finish Phases 3–6 faster (RunPod Community 4090 $0.34/h ≈ $34, or 3090 $0.22/h ≈ $35; prices checked 2026-12-29) awaits the author's approval; Kaggle continues meanwhile. Needs: a non-Kaggle runner + bf16 switch (~½ day).
 
 ## Phase 0 checklist
