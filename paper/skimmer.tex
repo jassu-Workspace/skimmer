@@ -64,7 +64,7 @@
 \maketitle
 
 \begin{abstract}
-Today's large language models (LLMs) are built on the Transformer. A Transformer re-reads every earlier word each time it writes a new one, so its memory and cost grow with the length of the text. It also gives every word the same amount of work, whether the word is easy or hard, and it stores facts loosely inside its weights, which is one cause of confident wrong answers. This paper presents \emph{Skimmer}, a new language-model architecture built from scratch to reduce these three drawbacks. Most of Skimmer's layers keep a small, fixed-size memory instead of a growing one. A few attention layers remain for exact recall, and a built-in \emph{Scope Planner} decides, before each stretch of text, whether those layers should skip, read a few chosen parts of the context, read a compact summary of all of it, or read everything. Skimmer also lets easy words skip work, loops hard words through one block twice, and keeps facts in a shared memory table. We describe the design in plain terms, report the first measurements from free cloud GPUs, and give clearly marked projections. In the first planner experiment, a 4.7M-parameter model trained on 200M tokens, the trained planner read 53\% of the attention memory that full attention reads, while its loss stayed within 0.1\% of the same model with full attention, and it passed our pre-registered go/no-go gate. A larger study at 40M parameters with three seeds is now running. Every measured number in this paper comes from a logged run with its seed.
+Nearly every large language model in use today is a Transformer, and the Transformer has a habit that gets expensive: to write each new word, it looks back over every word before it. Memory and cost therefore climb with the length of the text. On top of that, an easy word gets exactly as much computation as a hard one, and facts are stored loosely across the weights, which is one reason models sometimes give wrong answers with full confidence. This paper describes \emph{Skimmer}, a language-model architecture I am building from scratch to push back on all three problems. Most of its layers keep a small memory whose size never changes. A handful of attention layers stay for exact recall, and a learned \emph{Scope Planner} decides, ahead of each stretch of text, how much those layers should read: nothing, a few chosen passages, a compact summary of the whole context, or all of it. Easy words can skip work, hard words go through one block twice, and facts sit in a shared lookup table. The first planner experiment used a 4.7M-parameter model trained on 200M tokens. There, the trained planner read 53\% of the attention memory that full attention reads, its loss stayed within 0.1\% of the full-attention model, and it passed a go/no-go gate written down before the run. A 40M-parameter study with three seeds is running now. Every measured number here comes from a logged run with a recorded seed, and projections are marked as such.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -74,37 +74,37 @@ language models, Transformer, efficient attention, KV cache, hybrid architecture
 % =====================================================================
 \section{Introduction}
 
-Large language models such as GPT, Llama and Qwen write text one word at a time. (Strictly, they work on \emph{tokens}, which are words or pieces of words; we say ``word'' when the difference does not matter.) Almost all of them use the Transformer design~\cite{vaswani2017attention}. The Transformer works very well, but it has three costs that matter more and more as models are used on long documents, long chats and many users at once:
+GPT, Llama, Qwen and most other large language models produce text one word at a time. (Strictly speaking they work on \emph{tokens}, which are whole words or pieces of words; I say ``word'' wherever the difference does not matter.) Almost all of them are built on the Transformer~\cite{vaswani2017attention}. It works remarkably well. Its costs, though, show up more and more as people use these models on long documents, in long chats and for large numbers of users at once. Three of them motivate this work:
 
 \begin{enumerate}
-\item \textbf{Cost and memory.} To write each new word, every attention layer looks back at \emph{all} earlier words. The model keeps a memory entry for every earlier word (the \emph{KV cache}) and reads all of it at every step. Longer text means more memory and slower writing.
-\item \textbf{Wasted compute.} Every word passes through every layer with the same amount of work. The word ``the'' costs as much as the answer to a hard question.
-\item \textbf{Hallucination and weak reasoning.} Facts are spread thinly across millions of weights. When the model cannot find a fact, it may still answer with confidence. Multi-step reasoning is also limited by a fixed depth.
+\item \textbf{Cost and memory.} For every new word, each attention layer looks back at \emph{all} the words before it. The model keeps one memory entry per earlier word (the \emph{KV cache}) and reads the whole cache at every step, so longer text means more memory and slower output.
+\item \textbf{Wasted compute.} Every word goes through every layer with the same amount of work. Writing ``the'' costs as much as writing the answer to a hard question.
+\item \textbf{Hallucination and weak reasoning.} A fact is spread thinly over millions of weights. When the model cannot retrieve it, it may answer confidently anyway. A fixed number of layers also caps how many reasoning steps it can take in one pass.
 \end{enumerate}
 
-Our idea is simple: \emph{a model should plan what it reads}, the way a person skims a book. A reader does not re-read every page before writing each word. They remember the gist, look back only at the pages that matter, and spend more time on the hard parts. Skimmer builds this behaviour into the architecture itself.
+The idea behind Skimmer came from the way people read. Someone writing an essay about a book does not re-read the whole book before each sentence. They keep the gist in mind, flip back to the few pages they need, and slow down on the difficult parts. I wanted a model that plans its reading in the same way, with that behaviour built into the architecture rather than bolted on afterwards.
 
-\textbf{Contributions.}
+The paper contributes the following.
 \begin{itemize}
-\item A from-scratch architecture, Skimmer, that combines a recurrent backbone with a few attention layers and adds a new learned \emph{Scope Planner} that chooses one of four reading modes (Section~\ref{sec:planner}).
-\item A three-stage training recipe that teaches the backbone to work under every mode, then teaches the planner when each mode is worth its cost (Section~\ref{sec:training}).
-\item A fair test plan: a five-step ladder from a modern Transformer to full Skimmer, four strong planner rivals, and win rules fixed before training (Section~\ref{sec:setup}).
-\item First measurements on free cloud GPUs, including a planner run that passed its go/no-go gate (Section~\ref{sec:results}), and clearly marked projections for larger scale (Section~\ref{sec:expected}).
+\item Skimmer, a from-scratch architecture that pairs a recurrent backbone with a few attention layers and adds a learned \emph{Scope Planner} that chooses among four reading modes (Section~\ref{sec:planner}).
+\item A three-stage training recipe. The backbone first learns to cope with every mode; the planner then learns when each mode is worth what it costs (Section~\ref{sec:training}).
+\item A test plan built to be fair: a five-step ladder from a modern Transformer up to full Skimmer, four strong rival planners, and win conditions written down before training (Section~\ref{sec:setup}).
+\item First measurements on free cloud GPUs, including a planner run that passed its go/no-go gate (Section~\ref{sec:results}), plus projections for larger models, labelled as projections (Section~\ref{sec:expected}).
 \end{itemize}
 
-\textbf{Status.} This is a progress report on ongoing research. Phases 0--2 are complete; Phase 3, the main 40M-parameter ladder with three seeds, is running. Final claims will be made only from those runs.
+\textbf{Status.} This is a progress report. Phases 0--2 are finished. Phase 3, the main ladder at 40M parameters with three seeds, is running at the time of writing, and final claims will be made only from those runs.
 
 % =====================================================================
 \section{Background: How a Transformer Works}
 \label{sec:background}
 
-This section explains the Transformer without equations, because Skimmer changes only some of its parts.
+Skimmer keeps much of the Transformer and changes a few specific parts, so it helps to see how a Transformer works first. No equations are needed.
 
 \subsection{Words become numbers}
-The model first cuts text into tokens and turns each token into a list of numbers, called an \emph{embedding}. From then on, the model only sees these numbers.
+Text is first chopped into tokens, and each token is turned into a list of numbers called an \emph{embedding}. After this step the model never sees letters again, only numbers.
 
 \subsection{Attention: looking back at earlier words}
-The key part of a Transformer is \emph{attention}. To decide the next word, each position asks a question (a \emph{query}) and compares it with a short label stored for every earlier word (a \emph{key}). Earlier words whose keys match the query well get a high weight, and their content (a \emph{value}) is mixed into the answer. Fig.~\ref{fig:attention} shows this for the word ``it'': attention lets the model work out that ``it'' most likely means ``the ball''.
+\emph{Attention} is the heart of the Transformer. When the model is deciding the next word, each position forms a question (a \emph{query}) and compares it with a short label kept for every earlier word (a \emph{key}). Words whose keys match the query well get a large weight, and their stored content (a \emph{value}) is blended into the result. Fig.~\ref{fig:attention} shows this for the word ``it'' in a short sentence: attention is how the model works out that ``it'' probably refers to ``the ball''.
 
 \begin{figure}[t]
 \centering
@@ -121,12 +121,12 @@ The key part of a Transformer is \emph{attention}. To decide the next word, each
 }
 \node[font=\scriptsize, align=center] at (4.4,-0.6) {Thicker line = more attention. ``it'' looks hardest at \emph{ball} and \emph{robot}.};
 \end{tikzpicture}
-\caption{Attention in a Transformer. To process the new word ``it'' (bold box), the attention layer looks back at \emph{every} earlier word (shaded boxes) and weighs how relevant each one is.}
+\caption{Attention in a Transformer. To handle the new word ``it'' (bold box), the attention layer looks back at \emph{every} earlier word (shaded boxes) and decides how much each one matters.}
 \label{fig:attention}
 \end{figure}
 
 \subsection{Layers stack up}
-A Transformer repeats the same block many times: 12 layers in our 40M model, 32 in Llama~3~8B. Each block has an attention part, which mixes in information from other words, and a \emph{feed-forward} part, which processes each word on its own. At the end, the model outputs a probability for every possible next word (Fig.~\ref{fig:block}).
+A Transformer stacks the same block many times over: 12 times in the 40M-parameter models used here, 32 times in Llama~3~8B. Each block has two parts. The attention part pulls in information from other words, and the \emph{feed-forward} part works on each word by itself. After the last block, the model gives a probability for every word that could come next (Fig.~\ref{fig:block}).
 
 \begin{figure}[t]
 \centering
@@ -145,33 +145,33 @@ A Transformer repeats the same block many times: 12 layers in our 40M model, 32 
 \node[blk, fill=cB!15, draw=cB, left=5mm of att, minimum width=15mm] (kv) {KV cache\\(grows with\\every word)};
 \draw[arrow, draw=cB] (kv) -- (att);
 \end{tikzpicture}
-\caption{A Transformer, simplified. The attention part reads a memory (the KV cache) that keeps one entry per earlier word in every layer, so it grows as the text gets longer.}
+\caption{A simplified Transformer. The attention part reads a memory, the KV cache, which holds one entry per earlier word in every layer and so keeps growing as the text gets longer.}
 \label{fig:block}
 \end{figure}
 
 \subsection{Why this gets expensive}
-When the model writes word number $n$, each attention layer reads all $n-1$ earlier entries in its KV cache. Over a whole text, the work grows with the \emph{square} of its length, and the memory grows in a straight line. For a model of the Llama~3~8B shape, the KV cache for one 32,000-token conversation is about 4~GB, and the model reads all of it for every word it writes. In practice, the speed of writing long text is often set by how fast this memory can be read, not by arithmetic.
+When the model writes word number $n$, every attention layer reads all $n-1$ entries in its KV cache. Summed over a whole text, the work grows with the \emph{square} of the length, while the memory grows in proportion to it. Take a model shaped like Llama~3~8B: for a single 32,000-token conversation its KV cache is about 4~GB, and all of it is read for each new word. For long outputs, the speed limit is usually how fast that memory can be read, not how fast the chip can do arithmetic.
 
-There is also no notion of ``easy'' or ``hard'' words: every word gets the full depth and width of the network. And facts live only inside the weights, mixed with everything else the model has learned.
+Two more things are missing. The model has no notion that some words are easy and others hard, so every word gets the full depth and width of the network. And facts have no place of their own; they live in the weights, mixed in with everything else the model has learned.
 
 % =====================================================================
 \section{Related Work}
 \label{sec:related}
 
-\textbf{Hybrid models.} Recurrent layers such as Gated DeltaNet (GDN)~\cite{yang2024gated} keep a fixed-size memory instead of a growing cache. Recent models mix three recurrent layers with one attention layer, which makes the cache about four times smaller~\cite{wang2025systematic,qiao2026rethinking}. Skimmer starts from such a 3:1 hybrid.
+\textbf{Hybrid models.} Recurrent layers such as Gated DeltaNet (GDN)~\cite{yang2024gated} keep a memory of fixed size in place of a growing cache. Several recent models use three recurrent layers for every attention layer, which shrinks the cache by roughly a factor of four~\cite{wang2025systematic,qiao2026rethinking}. Skimmer starts from this kind of 3:1 hybrid.
 
-\textbf{Sparse attention.} Methods such as NSA~\cite{yuan2025native}, MoBA~\cite{lu2025moba} and hierarchical sparse attention~\cite{hu2026hierarchical} read only selected blocks of the cache. They choose blocks at every step and in every layer. Skimmer instead makes one plan for all attention layers and holds it for a span of words.
+\textbf{Sparse attention.} NSA~\cite{yuan2025native}, MoBA~\cite{lu2025moba} and hierarchical sparse attention~\cite{hu2026hierarchical} read only selected blocks of the cache, and they pick those blocks again at every step and in every layer. Skimmer makes one plan that all attention layers share and keeps it for a span of words.
 
-\textbf{Learned local and global reading.} LoGo~\cite{pan2026logo}, Switch Attention~\cite{zhao2026switch}, L2A~\cite{choudhary2026learning} and~\cite{luo2025learning} learn when to read globally. On-Demand Attention~\cite{feng2026demand} learns \emph{when} to recall but recomputes the step. Declarative Attention~\cite{ho2026language} lets a model control its own attention through text tags and names native training as future work. Skimmer's planner is trained natively, decides \emph{before} the step (no recompute), and chooses \emph{where} to read as well as \emph{when}.
+\textbf{Learned local and global reading.} LoGo~\cite{pan2026logo}, Switch Attention~\cite{zhao2026switch}, L2A~\cite{choudhary2026learning} and Luo et al.~\cite{luo2025learning} learn when to read the full context. On-Demand Attention~\cite{feng2026demand} learns \emph{when} to recall, but it has to recompute the step afterwards. Declarative Attention~\cite{ho2026language} lets a model steer its own attention with text tags and leaves native training to future work. Skimmer's planner is trained as part of the model, decides \emph{before} the step so nothing is recomputed, and picks \emph{where} to read as well as \emph{when}.
 
-\textbf{Adaptive compute and memory.} Mixture-of-Depths~\cite{raposo2024mixture} and MoE++~\cite{jin2024moe} let some tokens skip work. Looped models reuse a block several times to add depth~\cite{wu2026fast,lee2026sparse}. Memory layers~\cite{berges2024memory} store facts in a large lookup table. Transkimmer~\cite{guan2022transkimmer} skims tokens layer by layer in encoder models; Skimmer is a different, decoder-only design that skims the \emph{context}.
+\textbf{Adaptive compute and memory.} Mixture-of-Depths~\cite{raposo2024mixture} and MoE++~\cite{jin2024moe} let some tokens skip work. Looped models run one block several times to get more depth from the same weights~\cite{wu2026fast,lee2026sparse}. Memory layers~\cite{berges2024memory} keep facts in a large lookup table. Transkimmer~\cite{guan2022transkimmer} drops tokens layer by layer inside encoder models. Skimmer is a decoder, and what it skims is the \emph{context} it reads rather than the tokens it processes.
 
 % =====================================================================
 \section{The Skimmer Architecture}
 \label{sec:method}
 
 \subsection{The big idea}
-Fig.~\ref{fig:reads} compares what each design reads to write one new word. The Transformer reads everything, in every layer. Skimmer keeps three of every four layers on a small fixed memory. In the remaining attention layers, it reads only the start of the text, the recent words, and the parts its planner chose.
+Fig.~\ref{fig:reads} shows, side by side, what each design reads in order to write one new word. The Transformer reads everything, in every layer. Skimmer leaves three layers out of every four on a small fixed memory. The remaining attention layers read the start of the text, the most recent words, and whichever parts the planner picked.
 
 \begin{figure}[t]
 \centering
@@ -201,12 +201,12 @@ Fig.~\ref{fig:reads} compares what each design reads to write one new word. The 
 \node[blk, fill=cC!20, font=\tiny] at (6.75,0) {other 3 of 4 layers: small fixed memory};
 \end{scope}
 \end{tikzpicture}
-\caption{What each design reads to write one new word. Skipped words (hatched) stay in memory, and the planner can read them again at any time.}
+\caption{What each design reads to write one new word. Hatched words are skipped but stay in memory, and the planner can come back to them whenever it needs to.}
 \label{fig:reads}
 \end{figure}
 
 \subsection{Building blocks}
-Skimmer is made of six parts (Table~\ref{tab:parts}). Parts C1--C5 come from recent research; C6, the Scope Planner, is new.
+Skimmer has six parts, listed in Table~\ref{tab:parts}. The first five, C1--C5, come from recent research. The sixth, C6, is the Scope Planner, and it is the new part.
 
 \begin{table}[t]
 \caption{The Six Parts of Skimmer}
@@ -229,16 +229,16 @@ C5 & Fact memory~\cite{berges2024memory} & A shared lookup table that stores fac
 
 \subsection{The Scope Planner and its four modes}
 \label{sec:planner}
-The text is cut into segments of 256 tokens. When a segment is complete, each attention layer stores one short summary of it. Together these summaries form a small \emph{index} of the whole context, like a table of contents.
+Text is split into segments of 256 tokens. Once a segment is complete, every attention layer stores one short summary of it. Together, these summaries act as a small \emph{index} of the whole context, rather like a table of contents.
 
-Before a span of words, the planner looks at what the model has computed so far and picks one of four modes for all attention layers (Fig.~\ref{fig:modes}):
+At the start of a span of words, the planner looks at what the model has computed so far and picks one of four modes, which then applies to every attention layer (Fig.~\ref{fig:modes}):
 \begin{itemize}
-\item \textbf{LOCAL}: skip the attention layers; the recurrent layers carry the recent context. Reads nothing.
-\item \textbf{FOCUS}: read the first 4 tokens, the last 128 tokens, and up to 4 segments that the planner chose by comparing its query with the index.
-\item \textbf{GLOBAL}: read the first and last tokens plus the whole index of summaries.
-\item \textbf{FULL}: read everything, as a Transformer does. This is the safe fallback.
+\item \textbf{LOCAL} skips the attention layers and reads nothing. The recurrent layers carry the recent context on their own.
+\item \textbf{FOCUS} reads the first 4 tokens, the last 128 tokens, and up to 4 segments the planner selected by matching its query against the index.
+\item \textbf{GLOBAL} reads the first and last tokens together with the whole index of summaries.
+\item \textbf{FULL} reads everything, exactly as a Transformer would. It is the fallback when nothing cheaper will do.
 \end{itemize}
-The plan is \emph{held} for up to 64 words unless the planner asks to replan, so the cost of deciding is paid rarely. Because the planner looks only at information that exists before the attention layers run, it never needs to recompute a step.
+A plan stays in force for up to 64 words unless the planner asks for a new one, so the cost of deciding is paid only now and then. The planner also uses only information that already exists before the attention layers run, which means a step never has to be computed twice.
 
 \begin{figure}[t]
 \centering
@@ -256,12 +256,12 @@ The plan is \emph{held} for up to 64 words unless the planner asks to replan, so
 \node[blk, fill=cD!35, font=\tiny, inner sep=1.5pt, anchor=west] at (5.1,-1.86) {+ summary index};
 \node[font=\tiny, anchor=west] at (5.1,-2.48) {reads everything};
 \end{tikzpicture}
-\caption{The planner's four reading modes for the attention layers. Shaded boxes are read; hatched boxes are skipped. GLOBAL also reads the small index of segment summaries.}
+\caption{The four reading modes. Shaded boxes are read and hatched boxes are skipped. GLOBAL also reads the small index of segment summaries.}
 \label{fig:modes}
 \end{figure}
 
 \subsection{Full model layout}
-Fig.~\ref{fig:arch} shows the whole model. It has groups of four layers: three GDN layers and one attention layer. Every feed-forward part is a Skip-MoE. The middle group runs twice. The fact memory replaces one feed-forward part in the middle.
+Fig.~\ref{fig:arch} shows the complete model. Layers come in groups of four: three GDN layers followed by one attention layer. Every feed-forward part is a Skip-MoE, the middle group is run twice, and the fact memory takes the place of one feed-forward part in the middle of the network.
 
 \begin{figure*}[t]
 \centering
@@ -299,19 +299,19 @@ Fig.~\ref{fig:arch} shows the whole model. It has groups of four layers: three G
 \draw[arrow, dashed] (pk.west) -| (yg2.south);
 \node[font=\tiny, align=left, anchor=north west] at ($(plan.south west)+(0,-1.5mm)$) {Every block's feed-forward part is a Skip-MoE: easy words can choose an ``empty'' expert and skip the work.};
 \end{tikzpicture}
-\caption{The Skimmer layout at size S (12 effective layers). GDN boxes are recurrent layers with a fixed-size memory. Bold boxes are the few attention layers, whose reading is set by the Scope Planner (bottom left, dashed arrows). The middle group runs twice with shared weights.}
+\caption{Skimmer at size S, with 12 effective layers. GDN boxes are recurrent layers with fixed-size memory. Bold boxes are the attention layers, whose reading the Scope Planner sets (bottom left, dashed arrows). The middle group runs twice and shares its weights.}
 \label{fig:arch}
 \end{figure*}
 
 \subsection{Training in three stages}
 \label{sec:training}
-Training a planner from scratch is tricky. If the planner always picks FULL, the model never learns to manage with less; if it always picks LOCAL, quality drops. We therefore train in three stages (Fig.~\ref{fig:stages}).
+Training a planner from nothing is delicate. A planner that always picks FULL teaches the rest of the model nothing about managing with less, and one that always picks LOCAL drags quality down. Training is therefore split into three stages (Fig.~\ref{fig:stages}).
 
-\textbf{Stage A (backbone).} The whole model learns language. For each span, a mode is drawn at random (FULL 40\%, GLOBAL 20\%, FOCUS 20\%, LOCAL 20\%), so the backbone learns to work under every mode. The planner's choice of segments is trained directly by the language-model loss.
+\textbf{Stage A (backbone).} The whole model learns language. Each span gets a randomly drawn mode (FULL 40\%, GLOBAL 20\%, FOCUS 20\%, LOCAL 20\%), so the backbone gets used to working under all four. The planner's choice of segments is trained directly by the language-model loss.
 
-\textbf{Stage B (planner).} The backbone is frozen. For each span, we measure how much each mode actually helps next-word prediction compared with LOCAL, minus a cost penalty $\lambda \times$ (memory read). The planner learns to predict this. The knob $\lambda$ trades cost against quality: a larger $\lambda$ makes the planner thriftier.
+\textbf{Stage B (planner).} The backbone is frozen. For each span I measure how much each mode actually improves next-word prediction compared with LOCAL, and subtract a penalty of $\lambda \times$ (memory read). The planner is trained to predict that number. $\lambda$ is the knob that trades cost against quality: the larger it is, the more frugal the planner becomes.
 
-\textbf{Stage C (joint polish).} A short fine-tune of the whole model, with the planner making the choices, so the backbone adapts to its own plans.
+\textbf{Stage C (joint polish).} A short fine-tune of the whole model in which the planner makes the decisions, so that the backbone adapts to the plans it will really be given.
 
 \begin{figure}[t]
 \centering
@@ -325,7 +325,7 @@ Training a planner from scratch is tricky. If the planner always picks FULL, the
 \node[font=\tiny, below=1mm of b] {20M tokens};
 \node[font=\tiny, below=1mm of c] {10M tokens};
 \end{tikzpicture}
-\caption{The three training stages. Token counts are those of the first planner run at size XS.}
+\caption{The three training stages, with token counts from the first planner run at size XS.}
 \label{fig:stages}
 \end{figure}
 
@@ -333,9 +333,9 @@ Training a planner from scratch is tricky. If the planner always picks FULL, the
 \section{Experimental Setup}
 \label{sec:setup}
 
-\textbf{Data.} We use 3 billion tokens of FineWeb-Edu~\cite{penedo2024fineweb}, a filtered collection of educational web text, with a 16,384-entry tokenizer trained on the same data. A 10\% synthetic mix adds recall, fact and arithmetic tasks.
+\textbf{Data.} Training uses 3 billion tokens of FineWeb-Edu~\cite{penedo2024fineweb}, a filtered set of educational web pages, and a 16,384-entry tokenizer trained on the same text. A 10\% synthetic mix adds recall, fact and arithmetic tasks.
 
-\textbf{Sizes.} Table~\ref{tab:sizes} lists the model sizes. All models at one size have the same number of parameters within $\pm$2\%, not counting the fact-memory table, which is reported separately.
+\textbf{Sizes.} Table~\ref{tab:sizes} gives the model sizes. Within one size, every model has the same parameter count to within $\pm$2\%. The fact-memory table is left out of that count and reported separately.
 
 \begin{table}[t]
 \caption{Model Sizes and What Each Is For}
@@ -354,23 +354,23 @@ Stage 3 & $\sim$0.5B & 8K--16K & Three-model test (optional) \\
 \end{tabular}
 \end{table}
 
-\textbf{The ladder.} To see what each part adds, we train five models of equal size on the same data in the same order: \textbf{L0}, a modern Transformer (``Transformer++''); \textbf{L1}, the 3:1 GDN/attention hybrid; \textbf{L2}, L1 plus Skip-MoE and the loop; \textbf{L3}, L2 plus the fact memory; and \textbf{L4}, L3 plus the Scope Planner, which is Skimmer.
+\textbf{The ladder.} To find out what each part contributes, I train five models of equal size on the same data in the same order. \textbf{L0} is a modern Transformer (``Transformer++''). \textbf{L1} is the 3:1 GDN/attention hybrid. \textbf{L2} adds Skip-MoE and the loop to L1, \textbf{L3} adds the fact memory, and \textbf{L4} adds the Scope Planner, which makes it Skimmer.
 
-\textbf{Planner rivals.} On the same backbone, we compare four strong alternatives: B1, a per-step ``when to recall'' gate with recompute; B2, fixed top-$k$ pages refreshed every 32 steps; B3, always FULL and always LOCAL; and B4, a LoGo-style gated global reader~\cite{pan2026logo}. Two ablations remove FOCUS and GLOBAL, or replace the loss-trained segment scores with a distilled score.
+\textbf{Planner rivals.} On the same backbone, Skimmer's planner is compared with four strong alternatives: B1, a per-step ``when to recall'' gate that recomputes; B2, a fixed top-$k$ set of pages refreshed every 32 steps; B3, the two extremes of always FULL and always LOCAL; and B4, a gated global reader in the style of LoGo~\cite{pan2026logo}. Two ablations either remove FOCUS and GLOBAL or swap the loss-trained segment scores for a distilled score.
 
-\textbf{Measures.} Memory read per written word, attention compute, writing speed, peak GPU memory, validation loss, recall tests (MQAR, needle-in-a-haystack), fact recall and confident-wrong rate, and simple reasoning tasks.
+\textbf{Measures.} I record memory read per written word, attention compute, writing speed, peak GPU memory and validation loss, along with recall tests (MQAR and needle-in-a-haystack), fact recall, the rate of confident wrong answers, and a set of simple reasoning tasks.
 
-\textbf{Hardware and rules.} All training uses the free Kaggle tier: two NVIDIA T4 GPUs, about 30 GPU-hours per week. The final speed tests will use a rented RTX 3090 within a \$5 budget. Every number is taken from a logged run with its seed, and win rules are fixed before training.
+\textbf{Hardware and rules.} All training runs on Kaggle's free tier, which gives two NVIDIA T4 GPUs and roughly 30 GPU-hours a week. The final speed tests will run on a rented RTX 3090 with a budget of \$5. Every number comes from a logged run with its seed, and the win conditions were fixed before training began.
 
 % =====================================================================
 \section{Results So Far (Measured)}
 \label{sec:results}
 
 \subsection{Correctness checks}
-Before any training, 198 automatic tests check the code on CPU. Among them: no position can see future words; the fast and slow forms of the GDN layer agree; LOCAL launches no attention; and FOCUS reads only the planned blocks. All tests pass.
+Before any training, 198 automated tests check the code on CPU. They confirm, among other things, that no position can see future words, that the fast and slow versions of the GDN layer agree, that LOCAL launches no attention at all, and that FOCUS reads only the blocks in its plan. All 198 pass.
 
 \subsection{Memory read and speed on a tiny model}
-Fig.~\ref{fig:tiny} shows a first decoding test on tiny, untrained models on one CPU thread (300-token context, seed 0). Skimmer read 6.4$\times$ less attention memory per word than the Transformer. It was about 3$\times$ slower, because its recurrent layers ran as many small operations instead of one fast fused kernel. This is an engineering gap, not a property of the design; on GPU, fused GDN kernels close most of it (next subsection).
+Fig.~\ref{fig:tiny} is a first decoding test on tiny, untrained models, run on a single CPU thread with a 300-token context and seed 0. Skimmer read 6.4$\times$ less attention memory per word than the Transformer. It was also about 3$\times$ slower, because its recurrent layers ran as many small operations where a GPU would use one fused kernel. That slowdown comes from the implementation; on GPU, fused GDN kernels remove most of it, as the next subsection shows.
 
 \begin{figure}[t]
 \centering
@@ -387,14 +387,14 @@ Fig.~\ref{fig:tiny} shows a first decoding test on tiny, untrained models on one
 \addplot[fill=cA, draw=black, bar shift=0pt, postaction={pattern=north east lines}] coordinates {(Skimmer,5.01)};
 \end{groupplot}
 \end{tikzpicture}
-\caption{Tiny untrained models on CPU, one thread, 300-token context, seed 0 (median of 64 words, then of 3 runs). Skimmer reads 6.4$\times$ less memory but is slower before fused kernels. Not a quality test.}
+\caption{Tiny untrained models on CPU (one thread, 300-token context, seed 0; median of 64 words, then of 3 runs). Skimmer reads 6.4$\times$ less memory but is slower until fused kernels are used. This is not a quality test.}
 \label{fig:tiny}
 \end{figure}
 
 \subsection{GPU check}
-On two T4 GPUs, all five ladder models train at size S (sequence 2,048, batch 4 per GPU). Fig.~\ref{fig:gpu} shows the training speed: the hybrid models L1--L4 train 36--56\% faster than the Transformer L0. Writing one word at a 2,048-token context took 20.0~ms for L0 and 24.7~ms for L4.
+On two T4 GPUs, all five ladder models train at size S with sequence length 2,048 and a batch of 4 per GPU. Fig.~\ref{fig:gpu} shows the training speed. The hybrids L1--L4 train 36--56\% faster than the Transformer L0. Writing a single word at a 2,048-token context took 20.0~ms for L0 and 24.7~ms for L4.
 
-We later found that L0's attention fell back to a slow, memory-hungry PyTorch kernel on the T4, because the fast kernel did not support its grouped key-value heads in this PyTorch version. This was fixed on 2026-12-30, so L0's speed in Fig.~\ref{fig:gpu} is a lower bound and will be measured again. It is also why the final speed claims will come from a separate, controlled speed test.
+There is a catch in the L0 number. I found later that L0's attention had been running on a slow, memory-hungry PyTorch kernel on the T4, because in this PyTorch version the fast kernel did not support its grouped key-value heads. The fix went in on 2026-12-30. L0's speed in Fig.~\ref{fig:gpu} is therefore a lower bound and will be measured again, which is one more reason the final speed claims will come from a separate, controlled test.
 
 \begin{figure}[t]
 \centering
@@ -414,9 +414,9 @@ We later found that L0's attention fell back to a slow, memory-hungry PyTorch ke
 \end{figure}
 
 \subsection{First planner run (size XS)}
-This is the go/no-go test for the whole idea: can a planner learn to read less without hurting quality? We trained Skimmer at size XS (4.7M parameters plus a 14.8M-parameter fact table) with a 1,024-token context and seed 0 on two T4s: Stage A on 200M tokens (1,525 steps, about 1.8 hours), then Stages B and C for three values of $\lambda$.
+This run is the go/no-go test for the whole idea: can a planner learn to read less without hurting quality? I trained Skimmer at size XS (4.7M parameters, plus a 14.8M-parameter fact table) with a 1,024-token context and seed 0 on two T4s. Stage A ran on 200M tokens (1,525 steps, about 1.8 hours), followed by Stages B and C for three values of $\lambda$.
 
-\textbf{Stage A learned language.} The loss fell steadily (Fig.~\ref{fig:loss}), and the held-out validation loss reached 4.194.
+\textbf{Stage A learned language.} The loss came down steadily (Fig.~\ref{fig:loss}), and held-out validation loss ended at 4.194.
 
 \begin{figure}[t]
 \centering
@@ -441,7 +441,7 @@ This is the go/no-go test for the whole idea: can a planner learn to read less w
 \label{fig:loss}
 \end{figure}
 
-\textbf{The planner reads less at almost no cost.} Table~\ref{tab:xs} and Fig.~\ref{fig:tradeoff} show the result. Here ``kv\_frac'' is the share of attention memory read, relative to always reading everything, and ``plan loss'' is the validation loss with the planner choosing the modes. With $\lambda = 0.05$ after Stage C, the model read 53\% of the memory, and its loss was 4.197, only 0.07\% above Stage A with full attention. Stage C also adds 10M training tokens, which explains part of why Stage C losses are slightly lower than Stage A.
+\textbf{The planner reads less at almost no cost.} Table~\ref{tab:xs} and Fig.~\ref{fig:tradeoff} give the numbers. ``kv\_frac'' is the share of attention memory read, relative to reading everything every time, and ``plan loss'' is the validation loss when the planner chooses the modes. With $\lambda = 0.05$ after Stage C, the model read 53\% of the memory and its loss was 4.197, just 0.07\% above Stage A with full attention. Stage C also trains on another 10M tokens, which accounts for part of why its losses come out slightly below Stage A.
 
 \begin{table}[t]
 \caption{XS Planner Run, Seed 0 (Stage A Validation Loss 4.1937)}
@@ -483,7 +483,7 @@ Stage C & 0.02 & 4.1879 & $-$0.14\% & 0.754 \\
 \label{fig:tradeoff}
 \end{figure}
 
-\textbf{The planner uses all four modes.} Fig.~\ref{fig:mix} shows how often each mode was chosen. With a larger $\lambda$, the planner chooses LOCAL and GLOBAL more and FULL less. No mode dominates, which was the main risk.
+\textbf{The planner uses all four modes.} Fig.~\ref{fig:mix} shows how often each mode was picked. As $\lambda$ grows, the planner moves away from FULL and towards LOCAL and GLOBAL. No single mode takes over, and that was the failure I was most worried about.
 
 \begin{figure}[t]
 \centering
@@ -507,10 +507,10 @@ Stage C & 0.02 & 4.1879 & $-$0.14\% & 0.754 \\
 \label{fig:mix}
 \end{figure}
 
-\textbf{Go/no-go gate: PASS.} The gate, fixed before the run, required that no mode exceeds 90\% of steps and that LOCAL plus FOCUS make up at least 30\% of steps at matched loss. All six runs passed. The selected run is Stage C with $\lambda = 0.05$ (LOCAL+FOCUS 53\%, loss +0.1\%).
+\textbf{Go/no-go gate: PASS.} The gate was written down before the run. It required that no mode is used on more than 90\% of steps, and that LOCAL and FOCUS together cover at least 30\% of steps at matched loss. All six runs passed. The run I selected is Stage C with $\lambda = 0.05$ (LOCAL+FOCUS 53\%, loss +0.1\%).
 
 \subsection{Lessons learned}
-An earlier run of the same test showed that Stage C with a high learning rate (0.002) damaged the whole model (plan loss +1.4 to +1.7\%), and that our first gate compared Stage C only with itself, so it wrongly said PASS. We fixed both: Stage C now uses a learning rate of 0.0002, and the gate compares with Stage A. The run reported above uses these fixes. We report this because fixed mistakes are part of honest research.
+The first attempt at this test went wrong in two ways. Stage C with a high learning rate (0.002) damaged the whole model and raised plan loss by 1.4--1.7\%. Worse, my first version of the gate compared Stage C only with itself, so it reported PASS when it should not have. Both are fixed: Stage C now uses a learning rate of 0.0002, and the gate compares against Stage A. The run above uses the fixed version. I include the failure because anyone deciding how far to trust the PASS should know about it.
 
 \begin{figure*}[!t]
 \centering
@@ -537,10 +537,10 @@ An earlier run of the same test showed that Stage C with a high learning rate (0
 \section{Expected Results (Projections)}
 \label{sec:expected}
 
-\emph{Everything in this section is a calculation or an estimate, not a measurement.} It shows what the design should achieve if the planner behaves at larger scale as it did at size XS. These numbers will be replaced by measurements.
+\emph{Everything in this section is a calculation or an estimate. None of it is a measurement.} It shows what the design should deliver if the planner behaves at larger scale the way it did at size XS, and it will be replaced by measured numbers as the runs finish.
 
 \subsection{Memory read per word}
-From an assumed mode mix, we can count how much attention memory Skimmer reads relative to a Transformer at each context length. Fig.~\ref{fig:proj-kv} shows three scenarios: pessimistic (LOCAL/FOCUS/GLOBAL/FULL = 20/20/20/40\%), central (50/25/15/10\%) and optimistic (60/25/10/5\%). A plain 3:1 hybrid reads 25\%. In the central case at 16K tokens, Skimmer reads about 2.8\%: 36$\times$ less than a Transformer and about 9$\times$ less than a plain hybrid.
+Given an assumed mix of modes, one can count how much attention memory Skimmer reads compared with a Transformer at each context length. Fig.~\ref{fig:proj-kv} does this for three scenarios: pessimistic (LOCAL/FOCUS/GLOBAL/FULL = 20/20/20/40\%), central (50/25/15/10\%) and optimistic (60/25/10/5\%). For reference, a plain 3:1 hybrid reads 25\%. In the central case at 16K tokens Skimmer reads about 2.8\%, which is 36$\times$ less than a Transformer and roughly 9$\times$ less than the plain hybrid.
 
 \begin{figure}[t]
 \centering
@@ -566,7 +566,7 @@ From an assumed mode mix, we can count how much attention memory Skimmer reads r
 \end{figure}
 
 \subsection{Total data moved per word}
-Writing a word also requires reading the model weights, about 80~MB at size S in 16-bit precision. Fig.~\ref{fig:proj-traffic} adds both. The Transformer's traffic grows quickly with context; Skimmer's stays almost flat. The resulting upper limit on speed-up is about 2.1$\times$ at 4K, 5.2$\times$ at 16K and 8.6$\times$ at 32K tokens. Real gains will be smaller, about 1.2--3$\times$ at 16K and above, because gathering scattered memory has overhead.
+Attention memory is not the only traffic. Writing a word also means reading the model's weights, about 80~MB at size S in 16-bit precision, and Fig.~\ref{fig:proj-traffic} adds the two together. The Transformer's traffic climbs quickly as the context grows, while Skimmer's barely moves. That puts the ceiling on speed-up at about 2.1$\times$ at 4K, 5.2$\times$ at 16K and 8.6$\times$ at 32K tokens. Real gains will be lower, perhaps 1.2--3$\times$ at 16K and beyond, since gathering memory from scattered places has its own overhead.
 
 \begin{figure}[t]
 \centering
@@ -585,7 +585,7 @@ Writing a word also requires reading the model weights, about 80~MB at size S in
 \end{figure}
 
 \subsection{A thought experiment at 1 billion parameters}
-What would the same design mean for a real model? Table~\ref{tab:proj1b} and Fig.~\ref{fig:proj-1b} compare the published Llama~3.2~1B shape with a hypothetical Skimmer of the same size and training, which has four attention layers instead of 16. The cache is 4$\times$ smaller, so the same GPU serves about 4$\times$ more users, or holds 4$\times$ longer text. We cannot train such a model; this is arithmetic on the published configuration, not a result.
+What would this design mean for a model people actually use? Table~\ref{tab:proj1b} and Fig.~\ref{fig:proj-1b} take the published shape of Llama~3.2~1B and compare it with a hypothetical Skimmer of the same size and training that has four attention layers in place of 16. Its cache is 4$\times$ smaller, so one GPU could serve about 4$\times$ as many users or hold text 4$\times$ as long. I cannot train a model of this size; the comparison is arithmetic on the published configuration and nothing more.
 
 \begin{table}[t]
 \caption{\projection: Llama 3.2 1B vs.\ a Hypothetical Skimmer 1B}
@@ -625,7 +625,7 @@ Batch-1 speed limit at 128K & 1$\times$ & 2.6$\times$ \\
 \end{figure}
 
 \subsection{How likely is success?}
-Fig.~\ref{fig:odds} gives the author's own estimates, made before training, of the chance that each goal is met at size S. They are honest guesses, not statistics: the cache saving is almost certain by design, while real-world speed and the reasoning gain are uncertain. We expect a clear overall win over an equal-size Transformer with about 40\% probability, and an honest paper either way.
+Fig.~\ref{fig:odds} shows my own estimates, made before training, of the chance that each goal is met at size S. They are judgment calls, not statistics. The cache saving is close to certain because it follows from the design, while real-world speed and any gain in reasoning are genuinely uncertain. I put the chance of a clear overall win over a Transformer of the same size at about 40\%. A loss would still be worth publishing, because it would show where the idea breaks.
 
 \begin{figure}[t]
 \centering
@@ -647,53 +647,53 @@ Fig.~\ref{fig:odds} gives the author's own estimates, made before training, of t
 \section{Why It Matters: Real-World Impact}
 \label{sec:impact}
 
-If the results hold at larger scale, the benefits are practical:
+If the results carry over to larger models, the payoff is practical.
 \begin{itemize}
-\item \textbf{Cheaper AI services.} The main cost of serving long chats is GPU memory. A 4$\times$ smaller cache means about 4$\times$ more users per GPU, which lowers the cost and energy per answer.
-\item \textbf{Long documents on small hardware.} The same GPU could hold about 4$\times$ longer text, which helps with books, legal files, codebases and long records.
-\item \textbf{Phones and laptops.} Reading less memory per word matters most where memory is slow, which makes on-device assistants more realistic.
-\item \textbf{Fewer confident mistakes.} A separate fact memory is a step towards models that store facts more cleanly; we will measure the confident-wrong rate directly.
-\item \textbf{Transparency.} The planner's choices are visible. One can see which parts of a document the model chose to read for each answer, which helps people check its work.
+\item \textbf{Cheaper AI services.} Serving long chats is limited mostly by GPU memory. A cache 4$\times$ smaller fits about 4$\times$ more users on each GPU, which cuts the cost and the energy behind every answer.
+\item \textbf{Long documents on modest hardware.} The same GPU could hold text about 4$\times$ longer. Books, legal files, codebases and long records would all benefit.
+\item \textbf{Phones and laptops.} Reading less memory per word helps most on devices where memory is slow, and that brings capable on-device assistants closer.
+\item \textbf{Fewer confident mistakes.} Giving facts their own memory is a step towards models that store facts cleanly. Whether it actually reduces confident wrong answers is something I will measure directly.
+\item \textbf{Transparency.} The planner's choices can be inspected. For any answer you can see which parts of the document the model chose to read, which makes its work easier to check.
 \end{itemize}
-These benefits add to, rather than replace, other advances such as better data and better training.
+None of this replaces progress in data or training methods. It would stack on top of them.
 
 % =====================================================================
 \section{Roadmap: What Comes Next}
 \label{sec:roadmap}
 
-Fig.~\ref{fig:roadmap} shows the plan. Each phase has an exit rule fixed in advance.
+Fig.~\ref{fig:roadmap} lays out the plan. Each phase has an exit condition that was fixed in advance.
 
 
 
-\textbf{Size S (now).} Phase 3 trains the four ladder models L0--L3 at 40M parameters with three seeds each, after a short learning-rate sweep. The first gate is that the hybrid L1 must reach a loss within 2\% of the Transformer L0. Phase 4 then trains Skimmer and its rivals and draws the full cost--quality curve over $\lambda$.
+\textbf{Size S (now).} Phase 3 trains the four ladder models L0--L3 at 40M parameters, three seeds each, after a short learning-rate sweep. The first gate asks whether the hybrid L1 reaches a loss within 2\% of the Transformer L0. Phase 4 then trains Skimmer and its rivals and traces the full cost--quality curve across values of $\lambda$.
 
-\textbf{Paper exit at size S.} Skimmer must (1) match the Transformer within 1\% loss, (2) read at least 50\% less attention memory per word at 16K tokens, and (3) beat rivals B1 and B2 on the cost--quality curve with $p<0.05$ over three seeds. Otherwise, we will report the mixed result honestly.
+\textbf{Paper exit at size S.} To count as a success, Skimmer must (1) match the Transformer to within 1\% in loss, (2) read at least 50\% less attention memory per word at 16K tokens, and (3) beat rivals B1 and B2 on the cost--quality curve with $p<0.05$ over three seeds. If it falls short, the paper will report the mixed result as it stands.
 
-\textbf{Size M (optional).} The same comparison at about 125M parameters and 16K context checks that the trend holds as the model grows.
+\textbf{Size M (optional).} Repeating the comparison at about 125M parameters and a 16K context checks whether the trend survives as the model grows.
 
-\textbf{Stage 3 (optional, 0.5B).} The strongest test uses three models. \textbf{A} is Qwen2.5-0.5B as released, trained on 18 trillion private tokens, used only as a real-world efficiency reference. \textbf{B} has exactly the Qwen2.5-0.5B design but is trained by us on 10 billion open tokens. \textbf{C} is Skimmer at the same size, trained on the same data in the same order as B. The fair proof is B versus C. The win rules for C, fixed in advance, are: loss within 1\% of B, a cache at least 4$\times$ smaller, at least 5$\times$ fewer memory reads per word at 16K, and recall within 2 points. We expect both B and C to score well below A on knowledge tests, because A saw about 1,800$\times$ more data.
+\textbf{Stage 3 (optional, 0.5B).} The hardest test involves three models. \textbf{A} is Qwen2.5-0.5B as released. It was trained on 18 trillion private tokens, so it serves only as a real-world reference point for efficiency. \textbf{B} copies the Qwen2.5-0.5B design exactly but is trained by me on 10 billion open tokens. \textbf{C} is Skimmer at the same size, trained on the same data in the same order as B. The fair comparison is B against C. Under rules fixed in advance, C wins if its loss is within 1\% of B's, its cache is at least 4$\times$ smaller, it makes at least 5$\times$ fewer memory reads per word at 16K, and its recall is within 2 points. I expect both B and C to score well below A on knowledge tests, simply because A saw about 1,800$\times$ more data.
 
 % =====================================================================
 \section{Limitations}
 \label{sec:limits}
 \begin{itemize}
-\item The only planner result so far is one seed at 4.7M parameters with a 1K context, where there are only four segments to choose from. Savings should grow with context, but this is not yet shown.
-\item Small models are weak at long context, so many tests use synthetic tasks.
-\item Speed gains depend on kernels and hardware. Our free T4 GPUs lack some fast kernels, so final speed numbers will come from one controlled test.
-\item Earlier work found that adaptive-compute gains can fade with more training tokens~\cite{wu2026fast}; our 0.5B-token runs will test this.
-\item The parts C1--C5 are known; the novelty is the Scope Planner and the combination.
+\item So far there is one planner result: a single seed, 4.7M parameters and a 1K context. With a context that short there are only four segments to choose between. Savings ought to grow with longer context, but I have not shown that yet.
+\item Small models are weak at long context, so many of the tests rely on synthetic tasks.
+\item Speed gains depend on kernels and hardware. The free T4s lack some fast kernels, so the final speed numbers will come from one controlled test.
+\item Earlier work found that gains from adaptive compute can shrink as training runs longer~\cite{wu2026fast}. The 0.5B-token runs will test whether that happens here.
+\item Parts C1--C5 already exist in the literature. What is new is the Scope Planner and the way the parts are combined.
 \end{itemize}
 
 % =====================================================================
 \section{Conclusion}
 \label{sec:conclusion}
-Skimmer asks a simple question: what if a language model could decide what to read, instead of re-reading everything for every word? We built the architecture from scratch and trained its planner in three stages. In the first test, the planner learned to read about half of the attention memory with almost no loss in quality, and it passed its go/no-go gate. The main 40M-parameter study is now running on free GPUs, with fair baselines and win rules fixed in advance.
+Skimmer starts from a plain question: what if a language model could decide what to read, instead of re-reading everything for every word? I built the architecture from scratch and trained its planner in three stages. In the first test the planner learned to read about half of the attention memory with almost no loss in quality, and it passed a go/no-go gate set before the run. The main 40M-parameter study is now running on free GPUs, against fair baselines and with win rules fixed in advance.
 
-If these results hold at larger scale, Skimmer could bring a real evolution in how AI models are built and how they work: models that skim like people do, serve many more users on the same hardware, handle much longer texts, and show which parts of the text they relied on. The coming experiments will show whether that promise holds.
+If these results hold at larger scale, Skimmer could mark a real evolution in how AI models are built and how they work. Such models would skim the way people do, serve far more users on the same hardware, handle much longer texts, and show which parts of a text they relied on. The coming experiments will tell whether that holds up.
 
 % =====================================================================
 \section*{Acknowledgment}
-Training used the free GPU tier of Kaggle. The author used an AI assistant (Claude, Anthropic) to help write code, run analyses and draft this text; the author directed the research and checked the results. All measured numbers come from logged runs whose seeds and code versions are given with each figure.
+Training used the free GPU tier of Kaggle. I used an AI assistant (Claude, by Anthropic) to help write code, run analyses and draft this text; I directed the research and checked the results myself. All measured numbers come from logged runs, and their seeds and code versions are recorded with the project.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
