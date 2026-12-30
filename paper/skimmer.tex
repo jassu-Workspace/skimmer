@@ -58,13 +58,13 @@
 \title{Skimmer: A Language Model\\That Plans What to Read\\
 \large Design, First Measurements, and Expected Results of a From-Scratch Hybrid Architecture}
 
-\author{\IEEEauthorblockN{Jaswanth Dangeti}
+\author{\IEEEauthorblockN{Jaswanth Sri Sai Venkat Dangeti}
 \IEEEauthorblockA{Independent Researcher}}
 
 \maketitle
 
 \begin{abstract}
-Nearly every large language model in use today is a Transformer, and the Transformer has a habit that gets expensive: to write each new word, it looks back over every word before it. Memory and cost therefore climb with the length of the text. On top of that, an easy word gets exactly as much computation as a hard one, and facts are stored loosely across the weights, which is one reason models sometimes give wrong answers with full confidence. This paper describes \emph{Skimmer}, a language-model architecture I am building from scratch to push back on all three problems. Most of its layers keep a small memory whose size never changes. A handful of attention layers stay for exact recall, and a learned \emph{Scope Planner} decides, ahead of each stretch of text, how much those layers should read: nothing, a few chosen passages, a compact summary of the whole context, or all of it. Easy words can skip work, hard words go through one block twice, and facts sit in a shared lookup table. The first planner experiment used a 4.7M-parameter model trained on 200M tokens. There, the trained planner read 53\% of the attention memory that full attention reads, its loss stayed within 0.1\% of the full-attention model, and it passed a go/no-go gate written down before the run. A 40M-parameter study with three seeds is running now. Every measured number here comes from a logged run with a recorded seed, and projections are marked as such.
+Nearly every large language model in use today is a Transformer, and the Transformer has a habit that gets expensive: to write each new word, it looks back over every word before it. Memory and cost therefore climb with the length of the text. On top of that, an easy word gets exactly as much computation as a hard one, and facts are stored loosely across the weights, which is one reason models sometimes give wrong answers with full confidence. This paper describes \emph{Skimmer}, a language-model architecture I am building from scratch to push back on all three problems. Most of its layers keep a small memory whose size never changes. A handful of attention layers stay for exact recall, and a learned \emph{Scope Planner} decides, ahead of each stretch of text, how much those layers should read: nothing, a few chosen passages, a compact summary of the whole context, or all of it. Easy words can skip work, hard words go through one block twice, and facts sit in a shared lookup table. The first planner experiment used a 4.7M-parameter model trained on 200M tokens. There, the trained planner read 53\% of the attention memory that full attention reads, its loss stayed within 0.1\% of the full-attention model, and it passed a go/no-go gate written down before the run. At 40M parameters, the first short runs give the 3:1 hybrid a 6\% lower loss than an equal-size Transformer, while the Transformer trains about 31\% faster per GPU on this hardware; the full three-seed study is running now. Every measured number here comes from a logged run with a recorded seed, and projections are marked as such.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -299,7 +299,7 @@ Fig.~\ref{fig:arch} shows the complete model. Layers come in groups of four: thr
 \draw[arrow, dashed] (pk.west) -| (yg2.south);
 \node[font=\tiny, align=left, anchor=north west] at ($(plan.south west)+(0,-1.5mm)$) {Every block's feed-forward part is a Skip-MoE: easy words can choose an ``empty'' expert and skip the work.};
 \end{tikzpicture}
-\caption{Skimmer at size S, with 12 effective layers. GDN boxes are recurrent layers with fixed-size memory. Bold boxes are the attention layers, whose reading the Scope Planner sets (bottom left, dashed arrows). The middle group runs twice and shares its weights.}
+\caption{Skimmer at size S: 12 layers, 16 effective with the loop. GDN boxes are recurrent layers with fixed-size memory. Bold boxes are the attention layers, whose reading the Scope Planner sets (bottom left, dashed arrows). The middle group runs twice and shares its weights.}
 \label{fig:arch}
 \end{figure*}
 
@@ -327,6 +327,77 @@ Training a planner from nothing is delicate. A planner that always picks FULL te
 \end{tikzpicture}
 \caption{The three training stages, with token counts from the first planner run at size XS.}
 \label{fig:stages}
+\end{figure}
+
+\subsection{Formal description}
+\label{sec:formal}
+This subsection states the model precisely. Notation: $n$ is the current context length, $d_h=64$ the head width, $H_{kv}=4$ the number of key-value heads, $G=256$ the segment length, and $b=2$ bytes per number in 16-bit precision.
+
+\textbf{Attention and its memory.} An attention layer turns position $t$ into a query $q_t$ and reads every earlier key $k_i$ and value $v_i$:
+\begin{equation}
+o_t=\sum_{i\le t}\operatorname{softmax}_i\!\Big(\tfrac{q_t^{\top}k_i}{\sqrt{d_h}}\Big)\,v_i .
+\label{eq:attn}
+\end{equation}
+Every $k_i$ and $v_i$ must stay in memory. With $L_a$ attention layers (or passes), the KV cache holds
+\begin{equation}
+M(n)=2\,L_a\,H_{kv}\,d_h\,b\;n \ \text{bytes},
+\label{eq:kv}
+\end{equation}
+which is 12~KiB per token for L0 ($L_a=12$), 3~KiB for L1 ($L_a=3$) and 4~KiB for L2--L4, whose looped group adds a fourth attention pass (Fig.~\ref{fig:kvmem}).
+
+\textbf{Gated DeltaNet.} A GDN layer~\cite{yang2024gated} keeps a matrix state $S_t\in\mathbb{R}^{d_v\times d_k}$ per head and updates it with a decay $\alpha_t\in(0,1)$ and a write strength $\beta_t\in(0,1)$:
+\begin{equation}
+S_t=\alpha_t S_{t-1}\big(I-\beta_t k_t k_t^{\top}\big)+\beta_t v_t k_t^{\top},\qquad o_t=S_t q_t .
+\label{eq:gdn}
+\end{equation}
+The state has the same size at every $t$, so a GDN layer's memory does not grow with the text. Training uses the chunked parallel form of~(\ref{eq:gdn}); decoding uses the recurrence.
+
+\textbf{Tokens read per step.} For the four modes, the number of KV entries an attention layer reads at step $n$ is
+\begin{equation}
+\begin{aligned}
+c_{\textsc{local}}&=0, & c_{\textsc{focus}}&\le 132+kG,\\
+c_{\textsc{global}}&=132+\lfloor n/G\rfloor, & c_{\textsc{full}}&=n,
+\end{aligned}
+\label{eq:cost}
+\end{equation}
+where 132 counts the 4 first tokens and the 128 most recent ones, and $k\le4$. At $n=16{,}384$ this is 0, at most 1,156, 196 and 16,384 entries. Only FULL grows in proportion to $n$.
+
+\textbf{Segment choice.} When segment $j$ closes, each attention layer pools its keys into a summary key $\bar k_j$. At a replan point, the planner emits a query $u$ and scores all closed segments,
+\begin{equation}
+p_j=\operatorname{softmax}_j\big(u^{\top}\bar k_j\big),
+\label{eq:pseg}
+\end{equation}
+and FOCUS takes the top $k$. Inside every attention layer, $\log p_j$ is added to the logits of the tokens of a chosen segment. The language-model loss therefore trains $p$ directly, with no separate selection loss; NSA reported that a distilled selection loss did worse~\cite{yuan2025native}.
+
+\textbf{Stage B target.} With the backbone frozen, the model is run once per mode on the same batch, giving per-token losses $\ell_m$. The planner's mode head $z_m$ regresses the gain over LOCAL minus a cost penalty, squashed with a signed log~\cite{feng2026demand}:
+\begin{equation}
+y_m=\operatorname{slog}\!\Big(\ell_{\textsc{local}}-\ell_m-\lambda\,\tfrac{c_m}{n}\Big),
+\label{eq:target}
+\end{equation}
+where $\operatorname{slog}(x)=\operatorname{sign}(x)\log(1+|x|)$. The Stage B loss is
+\begin{equation}
+\mathcal{L}_B=\mathrm{Huber}_{\delta=1}(z,y)+\mathrm{BCE}\big(r,\mathbf{1}[m^{*}_t\neq m^{*}_{t-1}]\big)+\mathrm{CE}_{\textsc{focus}},
+\label{eq:lossb}
+\end{equation}
+where $m^{*}_t=\arg\max_m y_{m,t}$ is the best mode at token $t$ and $r$ is the replan logit. At inference the planner picks $\arg\max_m z_m$ and keeps it until $\sigma(r)>\theta=0.5$ or $H=64$ tokens pass.
+
+\textbf{Skip-MoE, loop and fact memory.} Each feed-forward part routes a token to its top 2 of $E=8$ small SwiGLU experts or to $E$ empty slots that cost nothing, with a Switch balance loss of weight 0.01. The middle group of four layers runs twice with shared weights but its own norms per pass. The fact memory is a product-key table~\cite{berges2024memory} of $256^2=65{,}536$ rows; each token reads only its top 32 rows.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=46mm, xmode=log, log basis x=2, xmin=900, xmax=140000,
+  xtick={1024,4096,16384,65536}, xticklabels={1K,4K,16K,64K}, ymin=0, ymax=1600,
+  xlabel={context length (tokens)}, ylabel={KV cache (MiB)}, grid=major, grid style={black!12},
+  legend style={at={(0.03,0.97)}, anchor=north west, font=\tiny}, legend cell align=left]
+\addplot[cT, thick, dashed, mark=square*, mark options={solid}] coordinates {(1024,12) (4096,48) (16384,192) (65536,768) (131072,1536)};
+\addplot[cC, thick, mark=triangle*] coordinates {(1024,3) (4096,12) (16384,48) (65536,192) (131072,384)};
+\addplot[cA, thick, mark=*] coordinates {(1024,4) (4096,16) (16384,64) (65536,256) (131072,512)};
+\legend{L0 Transformer (12 KiB/token), L1 3:1 hybrid (3 KiB/token), L2--L4 Skimmer (4 KiB/token)}
+\end{axis}
+\end{tikzpicture}
+\caption{KV cache size for one sequence at size S, from (\ref{eq:kv}) with the real configurations (16-bit, batch 1). Exact arithmetic, not a measurement. Skimmer stores 3$\times$ less than L0; the planner then reads only part of what is stored (Fig.~\ref{fig:proj-kv}).}
+\label{fig:kvmem}
 \end{figure}
 
 % =====================================================================
@@ -394,7 +465,7 @@ Fig.~\ref{fig:tiny} is a first decoding test on tiny, untrained models, run on a
 \subsection{GPU check}
 All five ladder models train at size S on Kaggle's T4s. The first speed check (one GPU, sequence 2,048, batch 4, git 9dd57ff) put the hybrids L1--L4 36--56\% ahead of the Transformer L0. That result did not survive. L0's attention had been running on a slow, memory-hungry PyTorch fallback kernel, because in this PyTorch version the fast kernel does not handle grouped key-value heads. I fixed this on 2026-12-30 by expanding the key-value heads before the attention call (git 1bb72cc).
 
-With the fix, at sequence 4,096 on both GPUs, L0 trains at 20,247 tokens/s per GPU and L1 at 15,481, so the plain Transformer is now about 31\% faster to train than the hybrid (Fig.~\ref{fig:gpu}). Training speed was never what the design aims at; the target is memory read while writing text. Still, the earlier claim was wrong, and I have dropped it. L2--L4 have not been re-measured yet. In the first check, writing a single word at a 2,048-token context took 20.0~ms for L0 and 24.7~ms for L4; decoding-speed claims will come from a separate, controlled test.
+With the fix, at sequence 4,096 on both GPUs, L0 trains at 20,247 tokens/s per GPU, L1 at 15,481 and L2 at 14,213, so the plain Transformer is now about 31\% faster to train than the hybrid (Fig.~\ref{fig:gpu}). At these speeds, one 0.5B-token main run takes 3.4~h for L0, 4.5~h for L1 and about 4.9~h for L2. Training speed was never what the design aims at; the target is memory read while writing text. Still, the earlier claim was wrong, and I have dropped it. L3 and L4 have not been re-measured yet. In the first check, writing a single word at a 2,048-token context took 20.0~ms for L0 and 24.7~ms for L4; decoding-speed claims will come from a separate, controlled test.
 
 \begin{figure}[t]
 \centering
@@ -406,30 +477,67 @@ With the fix, at sequence 4,096 on both GPUs, L0 trains at 20,247 tokens/s per G
   yticklabel style={/pgf/number format/fixed,/pgf/number format/1000 sep={}}, axis lines*=left,
   legend style={at={(0.5,1.02)}, anchor=south, font=\tiny, draw=none, fill=none, legend columns=2, column sep=2mm}, legend cell align=left, area legend]
 \addplot[fill=cT!45, draw=black, postaction={pattern=north east lines}] coordinates {(L0,7832) (L1,12238) (L2,11491) (L3,11214) (L4,10641)};
-\addplot[fill=cA, draw=black, postaction={pattern=dots}] coordinates {(L0,20247) (L1,15481)};
+\addplot[fill=cA, draw=black, postaction={pattern=dots}] coordinates {(L0,20247) (L1,15481) (L2,14213)};
 \legend{{seq 2,048, 1 GPU, slow L0 kernel},{seq 4,096, 2 GPUs, fixed}}
 \end{axis}
 \end{tikzpicture}
-\caption{Training speed at size S on Kaggle T4s. Hatched: the first check, where L0 ran on a slow fallback kernel. Dotted: after the fix, from the Phase 3 sweep logs (total tokens/s divided by 2). L0 = Transformer, L1--L3 = hybrid steps, L4 = Skimmer. L2--L4 are not yet re-measured.}
+\caption{Training speed at size S on Kaggle T4s. Hatched: the first check, where L0 ran on a slow fallback kernel. Dotted: after the fix, from the Phase 3 sweep logs (total tokens/s divided by 2). L0 = Transformer, L1--L3 = hybrid steps, L4 = Skimmer. L3 and L4 are not yet re-measured.}
 \label{fig:gpu}
 \end{figure}
 
 \subsection{First look at size S}
-Phase 3 opens with a short learning-rate sweep: each model trains on 30M tokens at sequence 4,096 with seed 0, once for each of three learning rates. Table~\ref{tab:sweep} shows the validation losses logged so far. At their best learning rates, the hybrid L1 is about 6\% lower in loss than the Transformer L0 (5.783 against 6.179). This is one seed and a very short run, so it says little about the 0.5B-token runs that follow. It is, though, the first sign that the hybrid backbone does not give away quality.
+\label{sec:sweep}
+Phase 3 opens with a short learning-rate sweep. Each model trains on 30M tokens at sequence 4,096 with seed 0, once for each of three peak learning rates, with 2\% warm-up, cosine decay to 10\% of the peak, and weight decay 0.1. Every model sees the same batches in the same order, so the curves can be compared step by step. Table~\ref{tab:sweep} and Fig.~\ref{fig:lr} give the final validation losses, and Fig.~\ref{fig:curves} the training curves at the best rate.
+
+Three things stand out. First, all three models prefer a peak rate of 0.002, and 0.004 hurts the hybrids more than the Transformer (L1 rises from 5.783 to 6.135), so the main runs use 0.002. Second, the hybrid L1 is about 6.4\% lower in loss than the Transformer L0 at their best rates (5.783 against 6.179), and the gap opens early: by step 120 the training loss is 5.33 for L1 against 5.75 for L0. Third, adding Skip-MoE and the loop (L2) lowers the loss by another 1.0\% (5.727). This is one seed and very short training, so it says little yet about the 0.5B-token runs. It is, though, a first sign that the cheaper backbone does not give away quality.
 
 \begin{table}[t]
 \caption{Learning-Rate Sweep at Size S: Validation Loss (30M Tokens, Seq 4,096, Seed 0, git 1bb72cc)}
 \label{tab:sweep}
 \centering
-\begin{tabular}{lccc}
+\begin{tabular}{lcccc}
 \toprule
-Model & lr 0.001 & lr 0.002 & lr 0.004 \\
+Model & lr 0.001 & lr 0.002 & lr 0.004 & tok/s/GPU \\
 \midrule
-L0 Transformer & 6.2282 & \textbf{6.1788} & 6.2643 \\
-L1 3:1 hybrid & 5.8163 & \textbf{5.7828} & running \\
+L0 Transformer & 6.2282 & \textbf{6.1788} & 6.2643 & 20,247 \\
+L1 3:1 hybrid & 5.8163 & \textbf{5.7828} & 6.1346 & 15,481 \\
+L2 + MoE + loop & 5.8112 & \textbf{5.7267} & running & 14,213 \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=44mm, xmode=log, log basis x=2, xtick={0.001,0.002,0.004},
+  xticklabels={0.001,0.002,0.004}, xmin=0.00085, xmax=0.0047, ymin=5.6, ymax=6.4,
+  xlabel={peak learning rate}, ylabel={validation loss}, grid=major, grid style={black!12},
+  legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\tiny, draw=none}]
+\addplot[cT, thick, dashed, mark=square*, mark options={solid}] coordinates {(0.001,6.2282) (0.002,6.1788) (0.004,6.2643)};
+\addplot[cC, thick, mark=triangle*] coordinates {(0.001,5.8163) (0.002,5.7828) (0.004,6.1346)};
+\addplot[cA, thick, mark=*] coordinates {(0.001,5.8112) (0.002,5.7267)};
+\legend{L0 Transformer, L1 hybrid, L2 +MoE+loop}
+\end{axis}
+\end{tikzpicture}
+\caption{Learning-rate sweep at size S (30M tokens, seed 0). Lower is better. All three models are best at 0.002; L2's 0.004 run was still running.}
+\label{fig:lr}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=46mm, xmin=0, xmax=235, ymin=4.6, ymax=8,
+  xlabel={training step (1 step = 131,072 tokens)}, ylabel={training loss}, grid=major, grid style={black!12},
+  legend style={at={(0.97,0.97)}, anchor=north east, font=\tiny}, legend cell align=left]
+\addplot[cT, thick, dashed, mark=square*, mark size=1.3pt, mark options={solid}] coordinates {(20,7.692) (40,6.847) (60,6.835) (80,6.444) (100,6.640) (120,5.747) (140,6.011) (160,5.863) (180,5.566) (200,5.211) (220,5.824) (228,5.950)};
+\addplot[cC, thick, mark=triangle*, mark size=1.5pt] coordinates {(20,7.680) (40,7.007) (60,6.506) (80,6.025) (100,6.358) (120,5.334) (140,5.649) (160,5.512) (180,5.220) (200,4.849) (220,5.444) (228,5.546)};
+\addplot[cA, thick, mark=*, mark size=1.2pt] coordinates {(20,7.676) (40,6.745) (60,6.497) (80,6.049) (100,6.358) (120,5.297) (140,5.599) (160,5.472) (180,5.178) (200,4.804) (220,5.387) (228,5.491)};
+\legend{L0 Transformer, L1 hybrid, L2 +MoE+loop}
+\end{axis}
+\end{tikzpicture}
+\caption{Training loss at the best learning rate (0.002), logged every 20 steps, seed 0. The three models see identical batches, so the ups and downs are shared and the vertical gaps are the real differences.}
+\label{fig:curves}
+\end{figure}
 
 \subsection{First planner run (size XS)}
 This run is the go/no-go test for the whole idea: can a planner learn to read less without hurting quality? I trained Skimmer at size XS (4.7M parameters, plus a 14.8M-parameter fact table) with a 1,024-token context and seed 0 on two T4s. Stage A ran on 200M tokens (1,525 steps, about 1.8 hours), followed by Stages B and C for three values of $\lambda$.
