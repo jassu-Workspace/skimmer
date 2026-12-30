@@ -392,26 +392,44 @@ Fig.~\ref{fig:tiny} is a first decoding test on tiny, untrained models, run on a
 \end{figure}
 
 \subsection{GPU check}
-On two T4 GPUs, all five ladder models train at size S with sequence length 2,048 and a batch of 4 per GPU. Fig.~\ref{fig:gpu} shows the training speed. The hybrids L1--L4 train 36--56\% faster than the Transformer L0. Writing a single word at a 2,048-token context took 20.0~ms for L0 and 24.7~ms for L4.
+All five ladder models train at size S on Kaggle's T4s. The first speed check (one GPU, sequence 2,048, batch 4, git 9dd57ff) put the hybrids L1--L4 36--56\% ahead of the Transformer L0. That result did not survive. L0's attention had been running on a slow, memory-hungry PyTorch fallback kernel, because in this PyTorch version the fast kernel does not handle grouped key-value heads. I fixed this on 2026-12-30 by expanding the key-value heads before the attention call (git 1bb72cc).
 
-There is a catch in the L0 number. I found later that L0's attention had been running on a slow, memory-hungry PyTorch kernel on the T4, because in this PyTorch version the fast kernel did not support its grouped key-value heads. The fix went in on 2026-12-30. L0's speed in Fig.~\ref{fig:gpu} is therefore a lower bound and will be measured again, which is one more reason the final speed claims will come from a separate, controlled test.
+With the fix, at sequence 4,096 on both GPUs, L0 trains at 20,247 tokens/s per GPU and L1 at 15,481, so the plain Transformer is now about 31\% faster to train than the hybrid (Fig.~\ref{fig:gpu}). Training speed was never what the design aims at; the target is memory read while writing text. Still, the earlier claim was wrong, and I have dropped it. L2--L4 have not been re-measured yet. In the first check, writing a single word at a 2,048-token context took 20.0~ms for L0 and 24.7~ms for L4; decoding-speed claims will come from a separate, controlled test.
 
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[width=0.48\textwidth, height=40mm, ybar, bar width=7mm, ymin=0, ymax=14500,
+\begin{axis}[width=0.48\textwidth, height=42mm, ybar, bar width=4.2mm, ymin=0, ymax=28000, ytick={0,10000,20000},
   symbolic x coords={L0,L1,L2,L3,L4}, xtick={L0,L1,L2,L3,L4}, ylabel={tokens/s per GPU},
   nodes near coords={\pgfmathprintnumber[fixed,precision=0,1000 sep={\,}]{\pgfplotspointmeta}},
-  every node near coord/.append style={font=\tiny}, scaled y ticks=false,
-  yticklabel style={/pgf/number format/fixed,/pgf/number format/1000 sep={}}, axis lines*=left]
-\addplot[fill=cT, draw=black, bar shift=0pt] coordinates {(L0,7832)};
-\addplot[fill=cC, draw=black, bar shift=0pt, postaction={pattern=dots}] coordinates {(L1,12238) (L2,11491) (L3,11214)};
-\addplot[fill=cA, draw=black, bar shift=0pt, postaction={pattern=north east lines}] coordinates {(L4,10641)};
+  every node near coord/.append style={font=\tiny, rotate=90, anchor=west}, scaled y ticks=false,
+  yticklabel style={/pgf/number format/fixed,/pgf/number format/1000 sep={}}, axis lines*=left,
+  legend style={at={(0.5,1.02)}, anchor=south, font=\tiny, draw=none, fill=none, legend columns=2, column sep=2mm}, legend cell align=left, area legend]
+\addplot[fill=cT!45, draw=black, postaction={pattern=north east lines}] coordinates {(L0,7832) (L1,12238) (L2,11491) (L3,11214) (L4,10641)};
+\addplot[fill=cA, draw=black, postaction={pattern=dots}] coordinates {(L0,20247) (L1,15481)};
+\legend{{seq 2,048, 1 GPU, slow L0 kernel},{seq 4,096, 2 GPUs, fixed}}
 \end{axis}
 \end{tikzpicture}
-\caption{Training speed at size S on Kaggle's 2$\times$T4 (sequence 2,048, git 9dd57ff). L0 = Transformer, L1--L3 = hybrid steps, L4 = Skimmer. L0 used a slow fallback kernel (since fixed), so its bar is a lower bound.}
+\caption{Training speed at size S on Kaggle T4s. Hatched: the first check, where L0 ran on a slow fallback kernel. Dotted: after the fix, from the Phase 3 sweep logs (total tokens/s divided by 2). L0 = Transformer, L1--L3 = hybrid steps, L4 = Skimmer. L2--L4 are not yet re-measured.}
 \label{fig:gpu}
 \end{figure}
+
+\subsection{First look at size S}
+Phase 3 opens with a short learning-rate sweep: each model trains on 30M tokens at sequence 4,096 with seed 0, once for each of three learning rates. Table~\ref{tab:sweep} shows the validation losses logged so far. At their best learning rates, the hybrid L1 is about 6\% lower in loss than the Transformer L0 (5.783 against 6.179). This is one seed and a very short run, so it says little about the 0.5B-token runs that follow. It is, though, the first sign that the hybrid backbone does not give away quality.
+
+\begin{table}[t]
+\caption{Learning-Rate Sweep at Size S: Validation Loss (30M Tokens, Seq 4,096, Seed 0, git 1bb72cc)}
+\label{tab:sweep}
+\centering
+\begin{tabular}{lccc}
+\toprule
+Model & lr 0.001 & lr 0.002 & lr 0.004 \\
+\midrule
+L0 Transformer & 6.2282 & \textbf{6.1788} & 6.2643 \\
+L1 3:1 hybrid & 5.8163 & \textbf{5.7828} & running \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{First planner run (size XS)}
 This run is the go/no-go test for the whole idea: can a planner learn to read less without hurting quality? I trained Skimmer at size XS (4.7M parameters, plus a 14.8M-parameter fact table) with a 1,024-token context and seed 0 on two T4s. Stage A ran on 200M tokens (1,525 steps, about 1.8 hours), followed by Stages B and C for three values of $\lambda$.

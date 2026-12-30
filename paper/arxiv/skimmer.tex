@@ -1,0 +1,699 @@
+\documentclass[conference]{IEEEtran}
+\providecommand{\bwmode}{0}
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,patterns,calc,fit,backgrounds}
+\usepgfplotslibrary{groupplots}
+\usepackage[hidelinks]{hyperref}
+
+\ifnum\bwmode=1
+  \colorlet{cA}{black!80}
+  \colorlet{cB}{black!55}
+  \colorlet{cC}{black!30}
+  \colorlet{cD}{black!12}
+  \colorlet{cT}{black!45}
+\else
+  \definecolor{cA}{HTML}{0072B2}
+  \definecolor{cB}{HTML}{D55E00}
+  \definecolor{cC}{HTML}{009E73}
+  \definecolor{cD}{HTML}{E69F00}
+  \definecolor{cT}{HTML}{7F7F7F}
+\fi
+\colorlet{cRead}{cD!35}
+\colorlet{cSkip}{black!6}
+\colorlet{cNew}{cA!25}
+
+\tikzset{
+  tok/.style={draw=black!70, rounded corners=1.5pt, minimum width=5.2mm, minimum height=5.2mm, inner sep=0pt, font=\tiny},
+  readtok/.style={tok, fill=cRead},
+  skiptok/.style={tok, fill=cSkip, draw=black!35, postaction={pattern=north east lines, pattern color=black!30}},
+  newtok/.style={tok, fill=cNew, very thick},
+  blk/.style={draw=black!75, rounded corners=2pt, align=center, font=\scriptsize, inner sep=3pt},
+  arc/.style={-, draw=cD!85!black, line width=0.6pt},
+  arrow/.style={-{Stealth[length=2mm]}, thick},
+}
+\pgfplotsset{
+  /pgf/number format/1000 sep={},
+  every axis/.append style={/pgf/number format/1000 sep={}, font=\scriptsize, tick label style={font=\scriptsize}, label style={font=\scriptsize}, legend style={font=\scriptsize}},
+}
+
+\newcommand{\projection}{\textsc{Projection}}
+
+\begin{document}
+
+\title{Skimmer: A Language Model\\That Plans What to Read\\
+\large Design, First Measurements, and Expected Results of a From-Scratch Hybrid Architecture}
+
+\author{\IEEEauthorblockN{Jaswanth Dangeti}
+\IEEEauthorblockA{Independent Researcher}}
+
+\maketitle
+
+\begin{abstract}
+Nearly every large language model in use today is a Transformer, and the Transformer has a habit that gets expensive: to write each new word, it looks back over every word before it. Memory and cost therefore climb with the length of the text. On top of that, an easy word gets exactly as much computation as a hard one, and facts are stored loosely across the weights, which is one reason models sometimes give wrong answers with full confidence. This paper describes \emph{Skimmer}, a language-model architecture I am building from scratch to push back on all three problems. Most of its layers keep a small memory whose size never changes. A handful of attention layers stay for exact recall, and a learned \emph{Scope Planner} decides, ahead of each stretch of text, how much those layers should read: nothing, a few chosen passages, a compact summary of the whole context, or all of it. Easy words can skip work, hard words go through one block twice, and facts sit in a shared lookup table. The first planner experiment used a 4.7M-parameter model trained on 200M tokens. There, the trained planner read 53\% of the attention memory that full attention reads, its loss stayed within 0.1\% of the full-attention model, and it passed a go/no-go gate written down before the run. A 40M-parameter study with three seeds is running now. Every measured number here comes from a logged run with a recorded seed, and projections are marked as such.
+\end{abstract}
+
+\begin{IEEEkeywords}
+language models, Transformer, efficient attention, KV cache, hybrid architectures, linear attention, sparse attention, mixture of experts, hallucination
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+GPT, Llama, Qwen and most other large language models produce text one word at a time. (Strictly speaking they work on \emph{tokens}, which are whole words or pieces of words; I say ``word'' wherever the difference does not matter.) Almost all of them are built on the Transformer~\cite{vaswani2017attention}. It works remarkably well. Its costs, though, show up more and more as people use these models on long documents, in long chats and for large numbers of users at once. Three of them motivate this work:
+
+\begin{enumerate}
+\item \textbf{Cost and memory.} For every new word, each attention layer looks back at \emph{all} the words before it. The model keeps one memory entry per earlier word (the \emph{KV cache}) and reads the whole cache at every step, so longer text means more memory and slower output.
+\item \textbf{Wasted compute.} Every word goes through every layer with the same amount of work. Writing ``the'' costs as much as writing the answer to a hard question.
+\item \textbf{Hallucination and weak reasoning.} A fact is spread thinly over millions of weights. When the model cannot retrieve it, it may answer confidently anyway. A fixed number of layers also caps how many reasoning steps it can take in one pass.
+\end{enumerate}
+
+The idea behind Skimmer came from the way people read. Someone writing an essay about a book does not re-read the whole book before each sentence. They keep the gist in mind, flip back to the few pages they need, and slow down on the difficult parts. I wanted a model that plans its reading in the same way, with that behaviour built into the architecture rather than bolted on afterwards.
+
+The paper contributes the following.
+\begin{itemize}
+\item Skimmer, a from-scratch architecture that pairs a recurrent backbone with a few attention layers and adds a learned \emph{Scope Planner} that chooses among four reading modes (Section~\ref{sec:planner}).
+\item A three-stage training recipe. The backbone first learns to cope with every mode; the planner then learns when each mode is worth what it costs (Section~\ref{sec:training}).
+\item A test plan built to be fair: a five-step ladder from a modern Transformer up to full Skimmer, four strong rival planners, and win conditions written down before training (Section~\ref{sec:setup}).
+\item First measurements on free cloud GPUs, including a planner run that passed its go/no-go gate (Section~\ref{sec:results}), plus projections for larger models, labelled as projections (Section~\ref{sec:expected}).
+\end{itemize}
+
+\textbf{Status.} This is a progress report. Phases 0--2 are finished. Phase 3, the main ladder at 40M parameters with three seeds, is running at the time of writing, and final claims will be made only from those runs.
+
+\section{Background: How a Transformer Works}
+\label{sec:background}
+
+Skimmer keeps much of the Transformer and changes a few specific parts, so it helps to see how a Transformer works first. No equations are needed.
+
+\subsection{Words become numbers}
+Text is first chopped into tokens, and each token is turned into a list of numbers called an \emph{embedding}. After this step the model never sees letters again, only numbers.
+
+\subsection{Attention: looking back at earlier words}
+\emph{Attention} is the heart of the Transformer. When the model is deciding the next word, each position forms a question (a \emph{query}) and compares it with a short label kept for every earlier word (a \emph{key}). Words whose keys match the query well get a large weight, and their stored content (a \emph{value}) is blended into the result. Fig.~\ref{fig:attention} shows this for the word ``it'' in a short sentence: attention is how the model works out that ``it'' probably refers to ``the ball''.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\foreach \w [count=\i] in {The,robot,picked,up,the,ball,because,it} {
+  \ifnum\i=8
+    \node[newtok, minimum width=8.4mm] (w\i) at (\i*0.97,0) {\w};
+  \else
+    \node[readtok, minimum width=8.4mm] (w\i) at (\i*0.97,0) {\w};
+  \fi
+}
+\foreach \i/\wd in {1/0.4,2/1.6,3/0.4,4/0.3,5/0.4,6/2.6,7/0.6} {
+  \draw[arc, line width=\wd pt] (w8.north) to[out=150, in=40, looseness=0.9] (w\i.north);
+}
+\node[font=\scriptsize, align=center] at (4.4,-0.6) {Thicker line = more attention. ``it'' looks hardest at \emph{ball} and \emph{robot}.};
+\end{tikzpicture}
+\caption{Attention in a Transformer. To handle the new word ``it'' (bold box), the attention layer looks back at \emph{every} earlier word (shaded boxes) and decides how much each one matters.}
+\label{fig:attention}
+\end{figure}
+
+\subsection{Layers stack up}
+A Transformer stacks the same block many times over: 12 times in the 40M-parameter models used here, 32 times in Llama~3~8B. Each block has two parts. The attention part pulls in information from other words, and the \emph{feed-forward} part works on each word by itself. After the last block, the model gives a probability for every word that could come next (Fig.~\ref{fig:block}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=2.2mm]
+\node[blk, fill=black!5, minimum width=34mm] (in) {Input words};
+\node[blk, fill=cNew, minimum width=34mm, above=of in] (emb) {Embedding (words $\to$ numbers)};
+\node[blk, fill=cRead, minimum width=32mm, above=6mm of emb] (att) {Attention\\(look back at all earlier words)};
+\node[blk, fill=cC!25, minimum width=32mm, above=of att] (ffn) {Feed-forward\\(think about each word)};
+\node[draw=black!60, dashed, rounded corners, fit=(att)(ffn), inner sep=2.5mm] (stack) {};
+\node[font=\scriptsize, right=1mm of stack] {$\times N$ layers};
+\node[blk, fill=black!5, minimum width=34mm, above=6mm of ffn] (out) {Probability of each next word};
+\draw[arrow] (in) -- (emb);
+\draw[arrow] (emb) -- (stack.south);
+\draw[arrow] (att) -- (ffn);
+\draw[arrow] (stack.north) -- (out);
+\node[blk, fill=cB!15, draw=cB, left=5mm of att, minimum width=15mm] (kv) {KV cache\\(grows with\\every word)};
+\draw[arrow, draw=cB] (kv) -- (att);
+\end{tikzpicture}
+\caption{A simplified Transformer. The attention part reads a memory, the KV cache, which holds one entry per earlier word in every layer and so keeps growing as the text gets longer.}
+\label{fig:block}
+\end{figure}
+
+\subsection{Why this gets expensive}
+When the model writes word number $n$, every attention layer reads all $n-1$ entries in its KV cache. Summed over a whole text, the work grows with the \emph{square} of the length, while the memory grows in proportion to it. Take a model shaped like Llama~3~8B: for a single 32,000-token conversation its KV cache is about 4~GB, and all of it is read for each new word. For long outputs, the speed limit is usually how fast that memory can be read, not how fast the chip can do arithmetic.
+
+Two more things are missing. The model has no notion that some words are easy and others hard, so every word gets the full depth and width of the network. And facts have no place of their own; they live in the weights, mixed in with everything else the model has learned.
+
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Hybrid models.} Recurrent layers such as Gated DeltaNet (GDN)~\cite{yang2024gated} keep a memory of fixed size in place of a growing cache. Several recent models use three recurrent layers for every attention layer, which shrinks the cache by roughly a factor of four~\cite{wang2025systematic,qiao2026rethinking}. Skimmer starts from this kind of 3:1 hybrid.
+
+\textbf{Sparse attention.} NSA~\cite{yuan2025native}, MoBA~\cite{lu2025moba} and hierarchical sparse attention~\cite{hu2026hierarchical} read only selected blocks of the cache, and they pick those blocks again at every step and in every layer. Skimmer makes one plan that all attention layers share and keeps it for a span of words.
+
+\textbf{Learned local and global reading.} LoGo~\cite{pan2026logo}, Switch Attention~\cite{zhao2026switch}, L2A~\cite{choudhary2026learning} and Luo et al.~\cite{luo2025learning} learn when to read the full context. On-Demand Attention~\cite{feng2026demand} learns \emph{when} to recall, but it has to recompute the step afterwards. Declarative Attention~\cite{ho2026language} lets a model steer its own attention with text tags and leaves native training to future work. Skimmer's planner is trained as part of the model, decides \emph{before} the step so nothing is recomputed, and picks \emph{where} to read as well as \emph{when}.
+
+\textbf{Adaptive compute and memory.} Mixture-of-Depths~\cite{raposo2024mixture} and MoE++~\cite{jin2024moe} let some tokens skip work. Looped models run one block several times to get more depth from the same weights~\cite{wu2026fast,lee2026sparse}. Memory layers~\cite{berges2024memory} keep facts in a large lookup table. Transkimmer~\cite{guan2022transkimmer} drops tokens layer by layer inside encoder models. Skimmer is a decoder, and what it skims is the \emph{context} it reads rather than the tokens it processes.
+
+\section{The Skimmer Architecture}
+\label{sec:method}
+
+\subsection{The big idea}
+Fig.~\ref{fig:reads} shows, side by side, what each design reads in order to write one new word. The Transformer reads everything, in every layer. Skimmer leaves three layers out of every four on a small fixed memory. The remaining attention layers read the start of the text, the most recent words, and whichever parts the planner picked.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{scope}
+\node[font=\scriptsize\bfseries, anchor=west] at (0.1,1.4) {Transformer: reads all 15 earlier words};
+\foreach \i in {1,...,15} { \node[readtok] (a\i) at (\i*0.52,0) {}; }
+\node[newtok] (a16) at (16*0.52,0) {};
+\foreach \i in {1,...,15} { \draw[arc] (a16.north) .. controls +(0,{0.085*(16-\i)}) and +(0,{0.085*(16-\i)}) .. (a\i.north); }
+\end{scope}
+\begin{scope}[yshift=-2.45cm]
+\node[font=\scriptsize\bfseries, anchor=west] at (0.1,1.4) {Skimmer: reads 7 of 15, skips the rest};
+\foreach \i in {1,...,15} {
+  \pgfmathtruncatemacro{\r}{(\i<3) || (\i==7) || (\i==8) || (\i>11 && \i<15)}
+  \ifnum\r=1 \node[readtok] (b\i) at (\i*0.52,0) {}; \else \node[skiptok] (b\i) at (\i*0.52,0) {}; \fi
+}
+\node[newtok] (b16) at (16*0.52,0) {};
+\foreach \i in {1,2,7,8,12,13,14} { \draw[arc] (b16.north) .. controls +(0,{0.085*(16-\i)}) and +(0,{0.085*(16-\i)}) .. (b\i.north); }
+\node[font=\tiny] at (0.78,-0.45) {start};
+\node[font=\tiny] at (3.9,-0.45) {chosen part};
+\node[font=\tiny] at (6.76,-0.45) {recent};
+\end{scope}
+\begin{scope}[yshift=-3.5cm]
+\node[readtok] at (0.5,0) {}; \node[font=\tiny, anchor=west] at (0.8,0) {read};
+\node[skiptok] at (1.8,0) {}; \node[font=\tiny, anchor=west] at (2.1,0) {skipped};
+\node[newtok] at (3.4,0) {}; \node[font=\tiny, anchor=west] at (3.7,0) {new word};
+\node[blk, fill=cC!20, font=\tiny] at (6.75,0) {other 3 of 4 layers: small fixed memory};
+\end{scope}
+\end{tikzpicture}
+\caption{What each design reads to write one new word. Hatched words are skipped but stay in memory, and the planner can come back to them whenever it needs to.}
+\label{fig:reads}
+\end{figure}
+
+\subsection{Building blocks}
+Skimmer has six parts, listed in Table~\ref{tab:parts}. The first five, C1--C5, come from recent research. The sixth, C6, is the Scope Planner, and it is the new part.
+
+\begin{table}[t]
+\caption{The Six Parts of Skimmer}
+\label{tab:parts}
+\centering
+\footnotesize
+\begin{tabular}{@{}p{0.55cm}p{2.15cm}p{4.65cm}@{}}
+\toprule
+ID & Part & What it does, simply \\
+\midrule
+C1 & GDN layers~\cite{yang2024gated} & Keep a small, fixed-size memory of the past instead of a growing one. \\
+C2 & Few attention layers & One in four layers keeps exact recall of earlier words. \\
+C3 & Skip-MoE FFN~\cite{jin2024moe} & Several small expert networks; easy words can pick ``empty'' experts and skip work. \\
+C4 & Group loop~\cite{wu2026fast} & The middle group of layers runs twice, for extra thinking depth with no extra weights. \\
+C5 & Fact memory~\cite{berges2024memory} & A shared lookup table that stores facts, aimed at fewer confident wrong answers. \\
+\textbf{C6} & \textbf{Scope Planner} & \textbf{Decides what the attention layers read (new).} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The Scope Planner and its four modes}
+\label{sec:planner}
+Text is split into segments of 256 tokens. Once a segment is complete, every attention layer stores one short summary of it. Together, these summaries act as a small \emph{index} of the whole context, rather like a table of contents.
+
+At the start of a span of words, the planner looks at what the model has computed so far and picks one of four modes, which then applies to every attention layer (Fig.~\ref{fig:modes}):
+\begin{itemize}
+\item \textbf{LOCAL} skips the attention layers and reads nothing. The recurrent layers carry the recent context on their own.
+\item \textbf{FOCUS} reads the first 4 tokens, the last 128 tokens, and up to 4 segments the planner selected by matching its query against the index.
+\item \textbf{GLOBAL} reads the first and last tokens together with the whole index of summaries.
+\item \textbf{FULL} reads everything, exactly as a Transformer would. It is the fallback when nothing cheaper will do.
+\end{itemize}
+A plan stays in force for up to 64 words unless the planner asks for a new one, so the cost of deciding is paid only now and then. The planner also uses only information that already exists before the attention layers run, which means a step never has to be computed twice.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\foreach \m/\pat [count=\r] in {LOCAL/0, FOCUS/1, GLOBAL/2, FULL/3} {
+  \node[font=\scriptsize\bfseries, anchor=east] at (0.15,-\r*0.62) {\m};
+  \foreach \i in {1,...,10} {
+    \pgfmathtruncatemacro{\rd}{(\pat==3) || (\pat==1 && (\i<2 || \i==4 || \i==5 || \i>8)) || (\pat==2 && (\i<2 || \i>8))}
+    \ifnum\rd=1 \node[readtok, minimum width=4.4mm, minimum height=4.4mm] at (\i*0.48,-\r*0.62) {};
+    \else \node[skiptok, minimum width=4.4mm, minimum height=4.4mm] at (\i*0.48,-\r*0.62) {}; \fi
+  }
+}
+\node[font=\tiny, anchor=west] at (5.1,-0.62) {reads nothing};
+\node[font=\tiny, anchor=west] at (5.1,-1.24) {start + recent + 2 chosen};
+\node[blk, fill=cD!35, font=\tiny, inner sep=1.5pt, anchor=west] at (5.1,-1.86) {+ summary index};
+\node[font=\tiny, anchor=west] at (5.1,-2.48) {reads everything};
+\end{tikzpicture}
+\caption{The four reading modes. Shaded boxes are read and hatched boxes are skipped. GLOBAL also reads the small index of segment summaries.}
+\label{fig:modes}
+\end{figure}
+
+\subsection{Full model layout}
+Fig.~\ref{fig:arch} shows the complete model. Layers come in groups of four: three GDN layers followed by one attention layer. Every feed-forward part is a Skip-MoE, the middle group is run twice, and the fact memory takes the place of one feed-forward part in the middle of the network.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[node distance=1.6mm]
+\node[blk, fill=black!5, minimum height=12mm] (emb) {Input\\words\\$\downarrow$\\Embed};
+\node[blk, fill=cC!20, minimum height=12mm, right=4mm of emb] (xg1) {GDN};
+\node[blk, fill=cC!20, minimum height=12mm, right=of xg1] (xg2) {GDN};
+\node[blk, fill=cC!20, minimum height=12mm, right=of xg2] (xg3) {GDN};
+\node[blk, fill=cRead, minimum height=12mm, right=of xg3, very thick] (xa) {Planned\\attention};
+\node[blk, fill=cC!20, minimum height=12mm, right=8mm of xa] (yg1) {GDN};
+\node[blk, fill=cC!20, minimum height=12mm, right=of yg1] (yg2) {GDN};
+\node[blk, fill=cC!20, minimum height=12mm, right=of yg2] (yg3) {GDN};
+\node[blk, fill=cRead, minimum height=12mm, right=of yg3, very thick] (ya) {Planned\\attention};
+\node[blk, fill=cC!20, minimum height=12mm, right=8mm of ya] (zg1) {GDN};
+\node[blk, fill=cC!20, minimum height=12mm, right=of zg1] (zg2) {GDN};
+\node[blk, fill=cC!20, minimum height=12mm, right=of zg2] (zg3) {GDN};
+\node[blk, fill=cRead, minimum height=12mm, right=of zg3, very thick] (za) {Planned\\attention};
+\node[blk, fill=black!5, minimum height=12mm, right=4mm of za] (out) {Norm\\$\downarrow$\\Next-word\\probabilities};
+\node[draw=black!60, dashed, rounded corners, fit=(xg1)(xa), inner sep=1.6mm] (xbox) {};
+\node[draw=black!60, dashed, rounded corners, fit=(yg1)(ya), inner sep=1.6mm] (ybox) {};
+\node[draw=black!60, dashed, rounded corners, fit=(zg1)(za), inner sep=1.6mm] (zbox) {};
+\node[font=\scriptsize, above=0.3mm of xbox] {Group 1};
+\node[font=\scriptsize, above=0.3mm of ybox] {Group 2: runs twice (loop $\circlearrowleft$)};
+\node[font=\scriptsize, above=0.3mm of zbox] {Group 3};
+\draw[arrow] (emb) -- (xbox);
+\draw[arrow] (xbox) -- (ybox);
+\draw[arrow] (ybox) -- (zbox);
+\draw[arrow] (zbox) -- (out);
+\node[blk, fill=cA!20, draw=cA, very thick, below=8mm of xg1, xshift=-6mm, text width=34mm] (plan) {\textbf{Scope Planner}\\picks LOCAL / FOCUS / GLOBAL / FULL and which segments to read; plan held up to 64 words};
+\draw[arrow, draw=cA] (xg3.south) -- ++(0,-3.5mm) -| (plan.north);
+\draw[arrow, draw=cA, dashed] (plan.east) -| (xa.south);
+\draw[arrow, draw=cA, dashed] (plan.east) -| (ya.south);
+\draw[arrow, draw=cA, dashed] (plan.east) -| (za.south);
+\node[blk, fill=cD!25, below=8mm of zg1] (pk) {Shared fact memory\\(lookup table, in Group 2)};
+\draw[arrow, dashed] (pk.west) -| (yg2.south);
+\node[font=\tiny, align=left, anchor=north west] at ($(plan.south west)+(0,-1.5mm)$) {Every block's feed-forward part is a Skip-MoE: easy words can choose an ``empty'' expert and skip the work.};
+\end{tikzpicture}
+\caption{Skimmer at size S, with 12 effective layers. GDN boxes are recurrent layers with fixed-size memory. Bold boxes are the attention layers, whose reading the Scope Planner sets (bottom left, dashed arrows). The middle group runs twice and shares its weights.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Training in three stages}
+\label{sec:training}
+Training a planner from nothing is delicate. A planner that always picks FULL teaches the rest of the model nothing about managing with less, and one that always picks LOCAL drags quality down. Training is therefore split into three stages (Fig.~\ref{fig:stages}).
+
+\textbf{Stage A (backbone).} The whole model learns language. Each span gets a randomly drawn mode (FULL 40\%, GLOBAL 20\%, FOCUS 20\%, LOCAL 20\%), so the backbone gets used to working under all four. The planner's choice of segments is trained directly by the language-model loss.
+
+\textbf{Stage B (planner).} The backbone is frozen. For each span I measure how much each mode actually improves next-word prediction compared with LOCAL, and subtract a penalty of $\lambda \times$ (memory read). The planner is trained to predict that number. $\lambda$ is the knob that trades cost against quality: the larger it is, the more frugal the planner becomes.
+
+\textbf{Stage C (joint polish).} A short fine-tune of the whole model in which the planner makes the decisions, so that the backbone adapts to the plans it will really be given.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=4mm]
+\node[blk, fill=cC!20, text width=20mm] (a) {\textbf{Stage A}\\Backbone learns\\language with\\random modes\\[1pt]\emph{all parts train}};
+\node[blk, fill=cA!20, text width=20mm, right=of a] (b) {\textbf{Stage B}\\Planner learns\\gain minus\\$\lambda\times$cost\\[1pt]\emph{backbone frozen}};
+\node[blk, fill=cD!25, text width=20mm, right=of b] (c) {\textbf{Stage C}\\Short joint polish\\with the planner's\\own modes\\[1pt]\emph{all parts train}};
+\draw[arrow] (a) -- (b);
+\draw[arrow] (b) -- (c);
+\node[font=\tiny, below=1mm of a] {XS run: 200M tokens};
+\node[font=\tiny, below=1mm of b] {20M tokens};
+\node[font=\tiny, below=1mm of c] {10M tokens};
+\end{tikzpicture}
+\caption{The three training stages, with token counts from the first planner run at size XS.}
+\label{fig:stages}
+\end{figure}
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\textbf{Data.} Training uses 3 billion tokens of FineWeb-Edu~\cite{penedo2024fineweb}, a filtered set of educational web pages, and a 16,384-entry tokenizer trained on the same text. A 10\% synthetic mix adds recall, fact and arithmetic tasks.
+
+\textbf{Sizes.} Table~\ref{tab:sizes} gives the model sizes. Within one size, every model has the same parameter count to within $\pm$2\%. The fact-memory table is left out of that count and reported separately.
+
+\begin{table}[t]
+\caption{Model Sizes and What Each Is For}
+\label{tab:sizes}
+\centering
+\footnotesize
+\begin{tabular}{@{}lllp{2.8cm}@{}}
+\toprule
+Size & Parameters & Context & Use \\
+\midrule
+XS & 4.7M & 1K & Correctness and go/no-go gate (done) \\
+S & 37.8M & 4K, 8K & Main ladder, rivals, 3 seeds (running) \\
+M & $\sim$125M & 16K & Scale check (optional, later) \\
+Stage 3 & $\sim$0.5B & 8K--16K & Three-model test (optional) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{The ladder.} To find out what each part contributes, I train five models of equal size on the same data in the same order. \textbf{L0} is a modern Transformer (``Transformer++''). \textbf{L1} is the 3:1 GDN/attention hybrid. \textbf{L2} adds Skip-MoE and the loop to L1, \textbf{L3} adds the fact memory, and \textbf{L4} adds the Scope Planner, which makes it Skimmer.
+
+\textbf{Planner rivals.} On the same backbone, Skimmer's planner is compared with four strong alternatives: B1, a per-step ``when to recall'' gate that recomputes; B2, a fixed top-$k$ set of pages refreshed every 32 steps; B3, the two extremes of always FULL and always LOCAL; and B4, a gated global reader in the style of LoGo~\cite{pan2026logo}. Two ablations either remove FOCUS and GLOBAL or swap the loss-trained segment scores for a distilled score.
+
+\textbf{Measures.} I record memory read per written word, attention compute, writing speed, peak GPU memory and validation loss, along with recall tests (MQAR and needle-in-a-haystack), fact recall, the rate of confident wrong answers, and a set of simple reasoning tasks.
+
+\textbf{Hardware and rules.} All training runs on Kaggle's free tier, which gives two NVIDIA T4 GPUs and roughly 30 GPU-hours a week. The final speed tests will run on a rented RTX 3090 with a budget of \$5. Every number comes from a logged run with its seed, and the win conditions were fixed before training began.
+
+\section{Results So Far (Measured)}
+\label{sec:results}
+
+\subsection{Correctness checks}
+Before any training, 198 automated tests check the code on CPU. They confirm, among other things, that no position can see future words, that the fast and slow versions of the GDN layer agree, that LOCAL launches no attention at all, and that FOCUS reads only the blocks in its plan. All 198 pass.
+
+\subsection{Memory read and speed on a tiny model}
+Fig.~\ref{fig:tiny} is a first decoding test on tiny, untrained models, run on a single CPU thread with a 300-token context and seed 0. Skimmer read 6.4$\times$ less attention memory per word than the Transformer. It was also about 3$\times$ slower, because its recurrent layers ran as many small operations where a GPU would use one fused kernel. That slowdown comes from the implementation; on GPU, fused GDN kernels remove most of it, as the next subsection shows.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=15mm},
+  width=0.245\textwidth, height=34mm, ymin=0,
+  symbolic x coords={Transformer,Skimmer}, xtick={Transformer,Skimmer}, enlarge x limits=0.55,
+  every node near coord/.append style={font=\tiny}, axis lines*=left, title style={yshift=-1mm}]
+\nextgroupplot[ybar, bar width=8mm, ylabel={KV bytes read per word}, ymax=400000, scaled y ticks=false, ytick={0,100000,200000,300000,400000}, yticklabels={0,100K,200K,300K,400K}, title={\scriptsize Memory read (lower is better)}, nodes near coords={\pgfmathprintnumber[fixed,precision=0,1000 sep={\,}]{\pgfplotspointmeta}}]
+\addplot[fill=cT, draw=black, bar shift=0pt] coordinates {(Transformer,323584)};
+\addplot[fill=cA, draw=black, bar shift=0pt, postaction={pattern=north east lines}] coordinates {(Skimmer,50944)};
+\nextgroupplot[ybar, bar width=8mm, ylabel={ms per word}, ymax=6, title={\scriptsize Time per word (lower is better)}, nodes near coords]
+\addplot[fill=cT, draw=black, bar shift=0pt] coordinates {(Transformer,1.61)};
+\addplot[fill=cA, draw=black, bar shift=0pt, postaction={pattern=north east lines}] coordinates {(Skimmer,5.01)};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Tiny untrained models on CPU (one thread, 300-token context, seed 0; median of 64 words, then of 3 runs). Skimmer reads 6.4$\times$ less memory but is slower until fused kernels are used. This is not a quality test.}
+\label{fig:tiny}
+\end{figure}
+
+\subsection{GPU check}
+All five ladder models train at size S on Kaggle's T4s. The first speed check (one GPU, sequence 2,048, batch 4, git 9dd57ff) put the hybrids L1--L4 36--56\% ahead of the Transformer L0. That result did not survive. L0's attention had been running on a slow, memory-hungry PyTorch fallback kernel, because in this PyTorch version the fast kernel does not handle grouped key-value heads. I fixed this on 2026-12-30 by expanding the key-value heads before the attention call (git 1bb72cc).
+
+With the fix, at sequence 4,096 on both GPUs, L0 trains at 20,247 tokens/s per GPU and L1 at 15,481, so the plain Transformer is now about 31\% faster to train than the hybrid (Fig.~\ref{fig:gpu}). Training speed was never what the design aims at; the target is memory read while writing text. Still, the earlier claim was wrong, and I have dropped it. L2--L4 have not been re-measured yet. In the first check, writing a single word at a 2,048-token context took 20.0~ms for L0 and 24.7~ms for L4; decoding-speed claims will come from a separate, controlled test.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=42mm, ybar, bar width=4.2mm, ymin=0, ymax=28000, ytick={0,10000,20000},
+  symbolic x coords={L0,L1,L2,L3,L4}, xtick={L0,L1,L2,L3,L4}, ylabel={tokens/s per GPU},
+  nodes near coords={\pgfmathprintnumber[fixed,precision=0,1000 sep={\,}]{\pgfplotspointmeta}},
+  every node near coord/.append style={font=\tiny, rotate=90, anchor=west}, scaled y ticks=false,
+  yticklabel style={/pgf/number format/fixed,/pgf/number format/1000 sep={}}, axis lines*=left,
+  legend style={at={(0.5,1.02)}, anchor=south, font=\tiny, draw=none, fill=none, legend columns=2, column sep=2mm}, legend cell align=left, area legend]
+\addplot[fill=cT!45, draw=black, postaction={pattern=north east lines}] coordinates {(L0,7832) (L1,12238) (L2,11491) (L3,11214) (L4,10641)};
+\addplot[fill=cA, draw=black, postaction={pattern=dots}] coordinates {(L0,20247) (L1,15481)};
+\legend{{seq 2,048, 1 GPU, slow L0 kernel},{seq 4,096, 2 GPUs, fixed}}
+\end{axis}
+\end{tikzpicture}
+\caption{Training speed at size S on Kaggle T4s. Hatched: the first check, where L0 ran on a slow fallback kernel. Dotted: after the fix, from the Phase 3 sweep logs (total tokens/s divided by 2). L0 = Transformer, L1--L3 = hybrid steps, L4 = Skimmer. L2--L4 are not yet re-measured.}
+\label{fig:gpu}
+\end{figure}
+
+\subsection{First look at size S}
+Phase 3 opens with a short learning-rate sweep: each model trains on 30M tokens at sequence 4,096 with seed 0, once for each of three learning rates. Table~\ref{tab:sweep} shows the validation losses logged so far. At their best learning rates, the hybrid L1 is about 6\% lower in loss than the Transformer L0 (5.783 against 6.179). This is one seed and a very short run, so it says little about the 0.5B-token runs that follow. It is, though, the first sign that the hybrid backbone does not give away quality.
+
+\begin{table}[t]
+\caption{Learning-Rate Sweep at Size S: Validation Loss (30M Tokens, Seq 4,096, Seed 0, git 1bb72cc)}
+\label{tab:sweep}
+\centering
+\begin{tabular}{lccc}
+\toprule
+Model & lr 0.001 & lr 0.002 & lr 0.004 \\
+\midrule
+L0 Transformer & 6.2282 & \textbf{6.1788} & 6.2643 \\
+L1 3:1 hybrid & 5.8163 & \textbf{5.7828} & running \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{First planner run (size XS)}
+This run is the go/no-go test for the whole idea: can a planner learn to read less without hurting quality? I trained Skimmer at size XS (4.7M parameters, plus a 14.8M-parameter fact table) with a 1,024-token context and seed 0 on two T4s. Stage A ran on 200M tokens (1,525 steps, about 1.8 hours), followed by Stages B and C for three values of $\lambda$.
+
+\textbf{Stage A learned language.} The loss came down steadily (Fig.~\ref{fig:loss}), and held-out validation loss ended at 4.194.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=44mm, xlabel={training step (1 step = 131,072 tokens)}, ylabel={loss}, xmin=0, xmax=1550, ymin=3.5, ymax=9,
+  legend pos=north east, legend cell align=left, grid=major, grid style={black!10}, axis lines*=left]
+\addplot[cA, thick, mark=none] coordinates {
+(20,8.577)(40,7.488)(60,7.358)(80,7.195)(100,6.870)(120,6.501)(140,6.208)(160,5.793)(180,5.764)(200,5.475)
+(220,5.277)(240,5.054)(260,5.214)(280,5.392)(300,5.137)(320,5.023)(340,5.088)(360,4.793)(380,4.725)(400,4.670)
+(420,4.704)(440,4.507)(460,4.398)(480,4.541)(500,4.373)(520,4.699)(540,4.637)(560,4.498)(580,4.347)(600,4.382)
+(620,4.205)(640,4.459)(660,4.018)(680,4.091)(700,4.391)(720,4.067)(740,4.187)(760,4.266)(780,4.081)(800,4.287)
+(820,4.159)(840,4.089)(860,4.127)(880,4.129)(900,4.106)(920,4.146)(940,4.061)(960,4.128)(980,4.103)(1000,3.940)
+(1020,4.092)(1040,4.173)(1060,3.829)(1080,4.094)(1100,4.165)(1120,4.032)(1140,3.874)(1160,4.154)(1180,3.891)(1200,3.888)
+(1220,4.073)(1240,4.021)(1260,3.972)(1280,4.024)(1300,4.107)(1320,3.882)(1340,3.872)(1360,4.168)(1380,3.928)(1400,3.905)
+(1420,3.833)(1440,3.992)(1460,3.882)(1480,4.020)(1500,3.741)(1520,3.960)(1525,3.735)};
+\addlegendentry{training loss}
+\addplot[cB, thick, dashed, mark=square*, mark options={solid, fill=white}] coordinates {(500,4.881)(1000,4.339)(1500,4.197)(1525,4.194)};
+\addlegendentry{validation loss}
+\end{axis}
+\end{tikzpicture}
+\caption{Stage A of the XS planner run (seed 0, git 8070fac, 2$\times$T4). Training loss (solid) and held-out validation loss (dashed, squares). Training loss includes the synthetic mix and random modes, so the two curves are not directly comparable.}
+\label{fig:loss}
+\end{figure}
+
+\textbf{The planner reads less at almost no cost.} Table~\ref{tab:xs} and Fig.~\ref{fig:tradeoff} give the numbers. ``kv\_frac'' is the share of attention memory read, relative to reading everything every time, and ``plan loss'' is the validation loss when the planner chooses the modes. With $\lambda = 0.05$ after Stage C, the model read 53\% of the memory and its loss was 4.197, just 0.07\% above Stage A with full attention. Stage C also trains on another 10M tokens, which accounts for part of why its losses come out slightly below Stage A.
+
+\begin{table}[t]
+\caption{XS Planner Run, Seed 0 (Stage A Validation Loss 4.1937)}
+\label{tab:xs}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Run & $\lambda$ & Plan loss & vs.\ Stage A & kv\_frac \\
+\midrule
+Stage B & 0    & 4.1962 & +0.06\% & 0.858 \\
+Stage B & 0.02 & 4.1985 & +0.12\% & 0.732 \\
+Stage B & 0.05 & 4.2051 & +0.27\% & 0.542 \\
+Stage C & 0    & 4.1850 & $-$0.21\% & 0.874 \\
+Stage C & 0.02 & 4.1879 & $-$0.14\% & 0.754 \\
+\textbf{Stage C} & \textbf{0.05} & \textbf{4.1968} & \textbf{+0.07\%} & \textbf{0.533} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=46mm, xlabel={share of attention memory read (kv\_frac)}, ylabel={loss change vs.\ Stage A (\%)},
+  xmin=0.45, xmax=0.95, ymin=-0.3, ymax=0.35, grid=major, grid style={black!10}, legend pos=north east, legend cell align=left,
+  axis lines*=left, yticklabel style={/pgf/number format/fixed}]
+\addplot[cB, thick, dashed, mark=triangle*, mark size=2.5pt, mark options={solid}] coordinates {(0.858,0.06)(0.732,0.12)(0.542,0.27)};
+\addlegendentry{after Stage B}
+\addplot[cA, thick, mark=*, mark size=2.2pt] coordinates {(0.874,-0.21)(0.754,-0.14)(0.533,0.07)};
+\addlegendentry{after Stage C}
+\draw[black!50, dotted, thick] (axis cs:0.45,0) -- (axis cs:0.95,0);
+\node[font=\tiny, anchor=south] at (axis cs:0.874,-0.2) {$\lambda{=}0$};
+\node[font=\tiny, anchor=south] at (axis cs:0.754,-0.13) {$\lambda{=}0.02$};
+\node[font=\tiny, anchor=north] at (axis cs:0.533,0.06) {$\lambda{=}0.05$};
+\node[font=\tiny, anchor=west, align=left] at (axis cs:0.6,-0.24) {left = reads less; lower = better quality};
+\end{axis}
+\end{tikzpicture}
+\caption{Cost--quality trade-off of the XS planner (seed 0). A larger $\lambda$ makes the planner read less memory; after Stage C the quality cost almost disappears.}
+\label{fig:tradeoff}
+\end{figure}
+
+\textbf{The planner uses all four modes.} Fig.~\ref{fig:mix} shows how often each mode was picked. As $\lambda$ grows, the planner moves away from FULL and towards LOCAL and GLOBAL. No single mode takes over, and that was the failure I was most worried about.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=48mm, ybar stacked, bar width=5.5mm, ymin=0, ymax=100,
+  symbolic x coords={B0,B02,B05,C0,C02,C05}, xtick=data,
+  xticklabels={{B, $\lambda$=0},{B, .02},{B, .05},{C, $\lambda$=0},{C, .02},{C, .05}},
+  ylabel={share of tokens (\%)}, legend style={at={(0.5,1.03)}, anchor=south, legend columns=4, draw=none},
+  axis lines*=left]
+\addplot[fill=cC, draw=black] coordinates {(B0,6.8)(B02,14.3)(B05,27.7)(C0,7.5)(C02,14.4)(C05,31.4)};
+\addlegendentry{LOCAL}
+\addplot[fill=cA!70, draw=black, postaction={pattern=north east lines}] coordinates {(B0,36.7)(B02,32.0)(B05,22.4)(C0,39.0)(C02,33.4)(C05,22.1)};
+\addlegendentry{FOCUS}
+\addplot[fill=cD, draw=black, postaction={pattern=dots}] coordinates {(B0,9.2)(B02,16.2)(B05,24.0)(C0,6.2)(C02,13.4)(C05,20.7)};
+\addlegendentry{GLOBAL}
+\addplot[fill=cB!70, draw=black, postaction={pattern=crosshatch}] coordinates {(B0,47.3)(B02,37.5)(B05,25.8)(C0,47.4)(C02,38.8)(C05,25.8)};
+\addlegendentry{FULL}
+\end{axis}
+\end{tikzpicture}
+\caption{Mode mix chosen by the planner on validation data (XS, seed 0). A larger $\lambda$ shifts the planner from FULL towards LOCAL and GLOBAL.}
+\label{fig:mix}
+\end{figure}
+
+\textbf{Go/no-go gate: PASS.} The gate was written down before the run. It required that no mode is used on more than 90\% of steps, and that LOCAL and FOCUS together cover at least 30\% of steps at matched loss. All six runs passed. The run I selected is Stage C with $\lambda = 0.05$ (LOCAL+FOCUS 53\%, loss +0.1\%).
+
+\subsection{Lessons learned}
+The first attempt at this test went wrong in two ways. Stage C with a high learning rate (0.002) damaged the whole model and raised plan loss by 1.4--1.7\%. Worse, my first version of the gate compared Stage C only with itself, so it reported PASS when it should not have. Both are fixed: Stage C now uses a learning rate of 0.0002, and the gate compares against Stage A. The run above uses the fixed version. I include the failure because anyone deciding how far to trust the PASS should know about it.
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[node distance=2.5mm]
+\tikzset{ph/.style={blk, text width=21mm, minimum height=16mm}}
+\node[ph, fill=cC!25] (p0) {\textbf{Phases 0--2}\\Setup, model code,\\GPU port, XS\\planner gate\\\emph{done}};
+\node[ph, fill=cA!25, very thick, right=of p0] (p3) {\textbf{Phase 3}\\Ladder L0--L3 at S,\\4K, 3 seeds,\\0.5B tokens each\\\emph{running now}};
+\node[ph, fill=black!5, right=of p3] (p4) {\textbf{Phase 4}\\Skimmer A$\to$B$\to$C,\\rivals B1--B4,\\$\lambda$ sweep\\\emph{next}};
+\node[ph, fill=black!5, right=of p4] (p5) {\textbf{Phase 5}\\8K check and\\full evaluation};
+\node[ph, fill=black!5, right=of p5] (p6) {\textbf{Phase 6}\\Speed test on\\RTX 3090\\(\$5 cap)};
+\node[ph, fill=black!5, right=of p6] (p7) {\textbf{Phases 7--8}\\Final paper,\\arXiv preprint,\\journal (TMLR)};
+\foreach \a/\b in {p0/p3,p3/p4,p4/p5,p5/p6,p6/p7} \draw[arrow] (\a) -- (\b);
+\node[blk, fill=cD!20, below=7mm of p5, xshift=-8mm, text width=36mm, minimum height=12mm] (m) {\textbf{Size M (optional)}\\Transformer vs.\ Skimmer at\\$\sim$125M parameters, 16K context};
+\node[blk, fill=cD!20, right=5mm of m, text width=56mm, minimum height=12mm] (s3) {\textbf{Stage 3 (optional): three models at 0.5B}\\A: Qwen2.5-0.5B as released~\cite{qwen2025qwen25}\\B: the same design, trained by us\\C: Skimmer, same data and order as B};
+\draw[arrow, dashed] (p5.south) -- (p5.south |- m.north);
+\draw[arrow, dashed] (m) -- (s3);
+\node[font=\scriptsize, align=left, anchor=north west] at ($(p0.south west)+(0,-7mm)$) {\textbf{Scale ladder}\\XS 5M $\to$ S 40M\\$\to$ M 125M $\to$ 0.5B};
+\end{tikzpicture}
+\caption{Project roadmap. Solid arrows: the main plan on free GPUs. Dashed: optional scale checks that run only if Skimmer meets the paper exit at the smaller size.}
+\label{fig:roadmap}
+\end{figure*}
+
+\section{Expected Results (Projections)}
+\label{sec:expected}
+
+\emph{Everything in this section is a calculation or an estimate. None of it is a measurement.} It shows what the design should deliver if the planner behaves at larger scale the way it did at size XS, and it will be replaced by measured numbers as the runs finish.
+
+\subsection{Memory read per word}
+Given an assumed mix of modes, one can count how much attention memory Skimmer reads compared with a Transformer at each context length. Fig.~\ref{fig:proj-kv} does this for three scenarios: pessimistic (LOCAL/FOCUS/GLOBAL/FULL = 20/20/20/40\%), central (50/25/15/10\%) and optimistic (60/25/10/5\%). For reference, a plain 3:1 hybrid reads 25\%. In the central case at 16K tokens Skimmer reads about 2.8\%, which is 36$\times$ less than a Transformer and roughly 9$\times$ less than the plain hybrid.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=54mm, ybar, bar width=2.6mm, ymode=log, ymin=1, ymax=200, log origin=infty,
+  symbolic x coords={4K,16K,32K}, xtick=data, enlarge x limits=0.25, xlabel={context length (tokens)},
+  ylabel={memory read (\% of Transformer)}, ytick={1,2,5,10,25,100}, yticklabels={1,2,5,10,25,100},
+  legend style={at={(0.5,1.03)}, anchor=south, legend columns=2, draw=none, font=\tiny, column sep=2mm}, axis lines*=left]
+\addplot[fill=cT, draw=black] coordinates {(4K,100)(16K,100)(32K,100)};
+\addlegendentry{Transformer}
+\addplot[fill=black!20, draw=black, postaction={pattern=horizontal lines}] coordinates {(4K,25)(16K,25)(32K,25)};
+\addlegendentry{plain 3:1 hybrid}
+\addplot[fill=cB!60, draw=black, postaction={pattern=crosshatch}] coordinates {(4K,10.97)(16K,10.26)(32K,10.14)};
+\addlegendentry{Skimmer pessimistic}
+\addplot[fill=cA, draw=black, postaction={pattern=north east lines}] coordinates {(4K,3.62)(16K,2.79)(32K,2.65)};
+\addlegendentry{Skimmer central}
+\addplot[fill=cC, draw=black, postaction={pattern=dots}] coordinates {(4K,2.32)(16K,1.53)(32K,1.39)};
+\addlegendentry{Skimmer optimistic}
+\end{axis}
+\end{tikzpicture}
+\caption{\projection: attention memory read per written word relative to a Transformer (log scale; size S, segment 256). Computed from assumed mode mixes; not measured.}
+\label{fig:proj-kv}
+\end{figure}
+
+\subsection{Total data moved per word}
+Attention memory is not the only traffic. Writing a word also means reading the model's weights, about 80~MB at size S in 16-bit precision, and Fig.~\ref{fig:proj-traffic} adds the two together. The Transformer's traffic climbs quickly as the context grows, while Skimmer's barely moves. That puts the ceiling on speed-up at about 2.1$\times$ at 4K, 5.2$\times$ at 16K and 8.6$\times$ at 32K tokens. Real gains will be lower, perhaps 1.2--3$\times$ at 16K and beyond, since gathering memory from scattered places has its own overhead.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=44mm, xlabel={context length (tokens)}, ylabel={MB moved per word},
+  symbolic x coords={4K,16K,32K}, xtick=data, ymin=0, ymax=950, enlarge x limits=0.15, legend pos=north west, legend cell align=left,
+  grid=major, grid style={black!10}, axis lines*=left, nodes near coords, every node near coord/.append style={font=\tiny}]
+\addplot[cT, very thick, dashed, mark=square*, mark options={solid}] coordinates {(4K,178)(16K,473)(32K,866)};
+\addlegendentry{Transformer}
+\addplot[cA, very thick, mark=*] coordinates {(4K,84)(16K,91)(32K,101)};
+\addlegendentry{Skimmer (central)}
+\end{axis}
+\end{tikzpicture}
+\caption{\projection: data moved from memory to write one word (weights plus attention memory), size S, 16-bit, batch 1.}
+\label{fig:proj-traffic}
+\end{figure}
+
+\subsection{A thought experiment at 1 billion parameters}
+What would this design mean for a model people actually use? Table~\ref{tab:proj1b} and Fig.~\ref{fig:proj-1b} take the published shape of Llama~3.2~1B and compare it with a hypothetical Skimmer of the same size and training that has four attention layers in place of 16. Its cache is 4$\times$ smaller, so one GPU could serve about 4$\times$ as many users or hold text 4$\times$ as long. I cannot train a model of this size; the comparison is arithmetic on the published configuration and nothing more.
+
+\begin{table}[t]
+\caption{\projection: Llama 3.2 1B vs.\ a Hypothetical Skimmer 1B}
+\label{tab:proj1b}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Item & Llama 3.2 1B & Skimmer 1B (est.) \\
+\midrule
+Memory per token & 32 KiB & 8 KiB \\
+Cache at 128K tokens & 4.29 GB & 1.07 GB \\
+Longest text on a 6 GB GPU & $\sim$90K & $\sim$360K tokens \\
+Users on a 16 GB GPU at 32K & 11 & 44 \\
+Batch-1 speed limit at 128K & 1$\times$ & 2.6$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=14mm},
+  width=0.245\textwidth, height=34mm, ymin=0,
+  symbolic x coords={Llama,Skimmer}, xtick={Llama,Skimmer}, xticklabels={{Llama 1B},{Skimmer 1B}}, enlarge x limits=0.55,
+  nodes near coords, every node near coord/.append style={font=\tiny}, axis lines*=left, title style={yshift=-1mm}]
+\nextgroupplot[ybar, bar width=8mm, ylabel={GB}, ymax=5, title={\scriptsize Cache at 128K (lower is better)}]
+\addplot[fill=cT, draw=black, bar shift=0pt] coordinates {(Llama,4.29)};
+\addplot[fill=cA, draw=black, bar shift=0pt, postaction={pattern=north east lines}] coordinates {(Skimmer,1.07)};
+\nextgroupplot[ybar, bar width=8mm, ylabel={users}, ymax=50, title={\scriptsize Users per 16 GB GPU (higher is better)}]
+\addplot[fill=cT, draw=black, bar shift=0pt] coordinates {(Llama,11)};
+\addplot[fill=cA, draw=black, bar shift=0pt, postaction={pattern=north east lines}] coordinates {(Skimmer,44)};
+\end{groupplot}
+\end{tikzpicture}
+\caption{\projection: serving at 1B scale. The cache is 4$\times$ smaller, so 4$\times$ more users fit on one GPU at a 32K context.}
+\label{fig:proj-1b}
+\end{figure}
+
+\subsection{How likely is success?}
+Fig.~\ref{fig:odds} shows my own estimates, made before training, of the chance that each goal is met at size S. They are judgment calls, not statistics. The cache saving is close to certain because it follows from the design, while real-world speed and any gain in reasoning are genuinely uncertain. I put the chance of a clear overall win over a Transformer of the same size at about 40\%. A loss would still be worth publishing, because it would show where the idea breaks.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[scale only axis, width=36mm, height=44mm, xbar, bar width=2.8mm, xmin=0, xmax=105,
+  symbolic y coords={reason,speed,flops,halluc,overall,reads,cache}, ytick=data,
+  yticklabels={{better reasoning (low)},{real speed 1.2--3$\times$},{0--15\% fewer FLOPs},{fewer wrong facts},{clear win over L0},{36$\times$ fewer reads at 16K},{4$\times$ smaller cache}},
+  xlabel={estimated chance (\%)}, nodes near coords, every node near coord/.append style={font=\tiny}, axis lines*=left, enlarge y limits=0.08]
+\addplot[fill=cA, draw=black, postaction={pattern=north east lines}] coordinates {(15,reason)(30,speed)(30,flops)(35,halluc)(40,overall)(60,reads)(90,cache)};
+\end{axis}
+\end{tikzpicture}
+\caption{\projection: the author's pre-training estimates of the chance of meeting each goal at size S (``low'' is drawn as 15\%). These are judgments, not measurements.}
+\label{fig:odds}
+\end{figure}
+
+\section{Why It Matters: Real-World Impact}
+\label{sec:impact}
+
+If the results carry over to larger models, the payoff is practical.
+\begin{itemize}
+\item \textbf{Cheaper AI services.} Serving long chats is limited mostly by GPU memory. A cache 4$\times$ smaller fits about 4$\times$ more users on each GPU, which cuts the cost and the energy behind every answer.
+\item \textbf{Long documents on modest hardware.} The same GPU could hold text about 4$\times$ longer. Books, legal files, codebases and long records would all benefit.
+\item \textbf{Phones and laptops.} Reading less memory per word helps most on devices where memory is slow, and that brings capable on-device assistants closer.
+\item \textbf{Fewer confident mistakes.} Giving facts their own memory is a step towards models that store facts cleanly. Whether it actually reduces confident wrong answers is something I will measure directly.
+\item \textbf{Transparency.} The planner's choices can be inspected. For any answer you can see which parts of the document the model chose to read, which makes its work easier to check.
+\end{itemize}
+None of this replaces progress in data or training methods. It would stack on top of them.
+
+\section{Roadmap: What Comes Next}
+\label{sec:roadmap}
+
+Fig.~\ref{fig:roadmap} lays out the plan. Each phase has an exit condition that was fixed in advance.
+
+\textbf{Size S (now).} Phase 3 trains the four ladder models L0--L3 at 40M parameters, three seeds each, after a short learning-rate sweep. The first gate asks whether the hybrid L1 reaches a loss within 2\% of the Transformer L0. Phase 4 then trains Skimmer and its rivals and traces the full cost--quality curve across values of $\lambda$.
+
+\textbf{Paper exit at size S.} To count as a success, Skimmer must (1) match the Transformer to within 1\% in loss, (2) read at least 50\% less attention memory per word at 16K tokens, and (3) beat rivals B1 and B2 on the cost--quality curve with $p<0.05$ over three seeds. If it falls short, the paper will report the mixed result as it stands.
+
+\textbf{Size M (optional).} Repeating the comparison at about 125M parameters and a 16K context checks whether the trend survives as the model grows.
+
+\textbf{Stage 3 (optional, 0.5B).} The hardest test involves three models. \textbf{A} is Qwen2.5-0.5B as released. It was trained on 18 trillion private tokens, so it serves only as a real-world reference point for efficiency. \textbf{B} copies the Qwen2.5-0.5B design exactly but is trained by me on 10 billion open tokens. \textbf{C} is Skimmer at the same size, trained on the same data in the same order as B. The fair comparison is B against C. Under rules fixed in advance, C wins if its loss is within 1\% of B's, its cache is at least 4$\times$ smaller, it makes at least 5$\times$ fewer memory reads per word at 16K, and its recall is within 2 points. I expect both B and C to score well below A on knowledge tests, simply because A saw about 1,800$\times$ more data.
+
+\section{Limitations}
+\label{sec:limits}
+\begin{itemize}
+\item So far there is one planner result: a single seed, 4.7M parameters and a 1K context. With a context that short there are only four segments to choose between. Savings ought to grow with longer context, but I have not shown that yet.
+\item Small models are weak at long context, so many of the tests rely on synthetic tasks.
+\item Speed gains depend on kernels and hardware. The free T4s lack some fast kernels, so the final speed numbers will come from one controlled test.
+\item Earlier work found that gains from adaptive compute can shrink as training runs longer~\cite{wu2026fast}. The 0.5B-token runs will test whether that happens here.
+\item Parts C1--C5 already exist in the literature. What is new is the Scope Planner and the way the parts are combined.
+\end{itemize}
+
+\section{Conclusion}
+\label{sec:conclusion}
+Skimmer starts from a plain question: what if a language model could decide what to read, instead of re-reading everything for every word? I built the architecture from scratch and trained its planner in three stages. In the first test the planner learned to read about half of the attention memory with almost no loss in quality, and it passed a go/no-go gate set before the run. The main 40M-parameter study is now running on free GPUs, against fair baselines and with win rules fixed in advance.
+
+If these results hold at larger scale, Skimmer could mark a real evolution in how AI models are built and how they work. Such models would skim the way people do, serve far more users on the same hardware, handle much longer texts, and show which parts of a text they relied on. The coming experiments will tell whether that holds up.
+
+\section*{Acknowledgment}
+Training used the free GPU tier of Kaggle. I used an AI assistant (Claude, by Anthropic) to help write code, run analyses and draft this text; I directed the research and checked the results myself. All measured numbers come from logged runs, and their seeds and code versions are recorded with the project.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
+
