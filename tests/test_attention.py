@@ -34,3 +34,20 @@ def test_gqa_shapes():
     attn = Attention(cfg, use_rope=True)
     assert attn(torch.randn(1, 5, cfg.d_model)).shape == (1, 5, cfg.d_model)
     assert attn.k.out_features == cfg.n_kv_heads * cfg.head_dim
+
+
+def test_training_sdpa_skips_enable_gqa(monkeypatch):
+    # torch 2.11: enable_gqa runs only on Flash or math; T4 has no Flash, so math builds T x T scores (OOM at 4K)
+    import torch.nn.functional as F
+
+    cfg = preset("S", "L0")
+    attn = Attention(cfg, use_rope=True)
+    real, seen = F.scaled_dot_product_attention, []
+
+    def spy(q, k, v, **kw):
+        seen.append((q.shape[1], k.shape[1], kw.get("enable_gqa", False)))
+        return real(q, k, v, **kw)
+
+    monkeypatch.setattr(F, "scaled_dot_product_attention", spy)
+    attn(torch.randn(1, 5, cfg.d_model))
+    assert seen == [(cfg.n_heads, cfg.n_heads, False)]

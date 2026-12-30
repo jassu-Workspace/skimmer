@@ -25,7 +25,7 @@
   - The first chunk call takes ~70 s to compile, then ~1 s.
   - The pure-PyTorch fallback takes 20.8 ms at T=2048 and 59.9 ms at T=8192 (1 layer). About 60 GPU-h per run, so it is too slow to train with; use the fla chunk kernel.
 
-**Phase 3 built 2026-12-29** ([plan](superpowers/plans/2026-12-29-skimmer-3-ladder.md)): `kaggle/phase3/phase3.ipynb` + `phase3.py` = LR sweep (1e-3/2e-3/4e-3, 30M tokens, seed 0) → L0–L3 × seeds 0–2 at S, 4K, 0.5B tokens → gate L1 ≤ 1.02 × L0. Resumes across 12 h versions. CPU dry run (TINY, DDP 2) PASS, incl. resume. Not yet run on GPU.
+**Phase 3 built 2026-12-29** ([plan](superpowers/plans/2026-12-29-skimmer-3-ladder.md)): `kaggle/phase3/phase3.ipynb` + `phase3.py` = LR sweep (1e-3/2e-3/4e-3, 30M tokens, seed 0) → L0–L3 × seeds 0–2 at S, 4K, 0.5B tokens → gate L1 ≤ 1.02 × L0. Resumes across 12 h versions. CPU dry run (TINY, DDP 2) PASS, incl. resume. Visit 1 (2026-12-29, git 8070fac) OOM at step 0 of sweep_L0_lr0.001: `enable_gqa` makes torch 2.11 SDPA use the math kernel on T4 (no Flash), T×T fp32 scores = 1 GiB per layer. Fixed: training forward expands K/V to the query heads (efficient kernel). Needs author's yes to fast-forward `main` (the notebook clones `main`), then rerun visit 1. L0 tok/s from the GPU check used the math kernel: re-measure.
 
 **Open (author, 2026-12-29):** rented GPU to finish Phases 3–6 faster (RunPod Community 4090 $0.34/h ≈ $34, or 3090 $0.22/h ≈ $35; prices checked 2026-12-29) awaits the author's approval; Kaggle continues meanwhile. Needs: a non-Kaggle runner + bf16 switch (~½ day).
 
