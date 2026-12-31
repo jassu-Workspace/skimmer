@@ -489,7 +489,25 @@ With the fix, at sequence 4,096 on both GPUs, L0 trains at 20,247 tokens/s per G
 \label{sec:sweep}
 Phase 3 opens with a short learning-rate sweep. Each model trains on 30M tokens at sequence 4,096 with seed 0, once for each of three peak learning rates, with 2\% warm-up, cosine decay to 10\% of the peak, and weight decay 0.1. Every model sees the same batches in the same order, so the curves can be compared step by step. Table~\ref{tab:sweep} and Fig.~\ref{fig:lr} give the final validation losses, and Fig.~\ref{fig:curves} the training curves at the best rate.
 
-Three things stand out. First, all three models prefer a peak rate of 0.002, and 0.004 hurts the hybrids more than the Transformer (L1 rises from 5.783 to 6.135), so the main runs use 0.002. Second, the hybrid L1 is about 6.4\% lower in loss than the Transformer L0 at their best rates (5.783 against 6.179), and the gap opens early: by step 120 the training loss is 5.33 for L1 against 5.75 for L0. Third, adding Skip-MoE and the loop (L2) lowers the loss by another 1.0\% (5.727). This is one seed and very short training, so it says little yet about the 0.5B-token runs. It is, though, a first sign that the cheaper backbone does not give away quality.
+Three things stand out. First, L0, L1 and L2 all prefer a peak rate of 0.002, and 0.004 hurts the hybrids more than the Transformer (L1 rises from 5.783 to 6.135). L3, which adds the fact memory, is best at 0.001 (5.814): its 0.002 run had a gradient spike at step 40 (norm 30.7) and never recovered within 30M tokens. Each main run uses its own model's best rate. Second, the hybrid L1 is about 6.4\% lower in loss than the Transformer L0 at their best rates (5.783 against 6.179), and the gap opens early: by step 120 the training loss is 5.33 for L1 against 5.75 for L0. Third, adding Skip-MoE and the loop (L2) lowers the loss by another 1.0\% (5.727). This is one seed and very short training, so it says little yet about the 0.5B-token runs. It is, though, a first sign that the cheaper backbone does not give away quality.
+
+The first two main runs (seed 0, 0.5B tokens, git 1bb72cc) say the same thing at 17 times the training length (Fig.~\ref{fig:main}). L0 finished at a validation loss of 3.434 after 3,814 steps. L1 stopped at step 3,547 when the Kaggle session ended and resumes in the next one; at step 3,500 its validation loss was 3.293, against 3.451 for L0 at the same step, so 4.6\% lower. The gap was 8.6\% at step 500 and narrows as both models learn, but it has not closed. One seed is not a result, and the gate (L1 within 2\% of L0) is decided only after all three seeds; on this seed L1 is well inside it.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=46mm, xmin=0, xmax=3900, ymin=3.2, ymax=5.0,
+  xlabel={training step (0.5B-token main run)}, ylabel={validation loss}, grid=major, grid style={black!12},
+  scaled x ticks=false, xticklabel style={/pgf/number format/1000 sep={}},
+  legend style={at={(0.97,0.97)}, anchor=north east, font=\tiny}, legend cell align=left]
+\addplot[cT, thick, dashed, mark=square*, mark options={solid}] coordinates {(500,4.8493) (1000,4.0818) (1500,3.8355) (2000,3.6906) (2500,3.5769) (3000,3.4990) (3500,3.4507) (3814,3.4338)};
+\addplot[cC, thick, mark=triangle*] coordinates {(500,4.4322) (1000,3.8217) (1500,3.6101) (2000,3.4838) (2500,3.3980) (3000,3.3334) (3500,3.2930)};
+\legend{L0 Transformer (finished), L1 3:1 hybrid (to step 3,547)}
+\end{axis}
+\end{tikzpicture}
+\caption{Validation loss in the first main runs (size S, seed 0, lr 0.002, sequence 4,096). L1 stays below L0 at every evaluation. L1's last 267 steps run in the next session.}
+\label{fig:main}
+\end{figure}
 
 \begin{table}[t]
 \caption{Learning-Rate Sweep at Size S: Validation Loss (30M Tokens, Seq 4,096, Seed 0, git 1bb72cc)}
@@ -501,7 +519,8 @@ Model & lr 0.001 & lr 0.002 & lr 0.004 & tok/s/GPU \\
 \midrule
 L0 Transformer & 6.2282 & \textbf{6.1788} & 6.2643 & 20,247 \\
 L1 3:1 hybrid & 5.8163 & \textbf{5.7828} & 6.1346 & 15,481 \\
-L2 + MoE + loop & 5.8112 & \textbf{5.7267} & running & 14,213 \\
+L2 + MoE + loop & 5.8112 & \textbf{5.7267} & 6.1164 & 14,213 \\
+L3 + fact memory & \textbf{5.8135} & 6.0252 & 5.9452 & 13,832 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -515,11 +534,12 @@ L2 + MoE + loop & 5.8112 & \textbf{5.7267} & running & 14,213 \\
   legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\tiny, draw=none}]
 \addplot[cT, thick, dashed, mark=square*, mark options={solid}] coordinates {(0.001,6.2282) (0.002,6.1788) (0.004,6.2643)};
 \addplot[cC, thick, mark=triangle*] coordinates {(0.001,5.8163) (0.002,5.7828) (0.004,6.1346)};
-\addplot[cA, thick, mark=*] coordinates {(0.001,5.8112) (0.002,5.7267)};
-\legend{L0 Transformer, L1 hybrid, L2 +MoE+loop}
+\addplot[cA, thick, mark=*] coordinates {(0.001,5.8112) (0.002,5.7267) (0.004,6.1164)};
+\addplot[cB, thick, dotted, mark=diamond*, mark options={solid}] coordinates {(0.001,5.8135) (0.002,6.0252) (0.004,5.9452)};
+\legend{L0 Transformer, L1 hybrid, L2 +MoE+loop, L3 +fact memory}
 \end{axis}
 \end{tikzpicture}
-\caption{Learning-rate sweep at size S (30M tokens, seed 0). Lower is better. All three models are best at 0.002; L2's 0.004 run was still running.}
+\caption{Learning-rate sweep at size S (30M tokens, seed 0). Lower is better. L0--L2 are best at 0.002; L3 is best at 0.001, after a loss spike early in its 0.002 run.}
 \label{fig:lr}
 \end{figure}
 
