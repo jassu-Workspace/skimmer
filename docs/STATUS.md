@@ -3,7 +3,7 @@
 **After compaction, read first:** [session handoff](superpowers/plans/2026-12-28-session-handoff.md). Roadmap: [master plan](superpowers/plans/2026-12-28-skimmer-master-plan.md). Spec: [design v2](specs/2026-12-28-hybrid-architecture-design.md). Older detail is in git history and the plan ledgers.
 
 ## Done
-- Phases 0–2b: repo, CI, fla env check, data (`skimmer-fineweb-16k`: 3B train / 22.3M val tokens, vocab 16384), synth mix (`skimmer-synth`, 300M tokens), model core, rivals B1–B4, eval, GPU port, planner Stage B/C. 188 tests. Branch `skimmer-2b`; `main` = 1bb72cc.
+- Phases 0–2b: repo, CI, fla env check, data (`skimmer-fineweb-16k`: 3B train / 22.3M val tokens, vocab 16384), synth mix (`skimmer-synth`, 300M tokens), model core, rivals B1–B4, eval, GPU port, planner Stage B/C. 198 tests. Branch `skimmer-2b`; `main` = 1bb72cc.
 - Phase 2 GPU check (git 9dd57ff): all 6 PASS. Throughput tok/s/GPU L0 7,832 / L1 12,238 / L2 11,491 / L3 11,214 / L4 10,641; decode @2048 L0 20.0 vs L4 24.7 ms/token.
 - XS planner run 3 (git 8070fac, seed 0): **GATE PASS `C_lam0.05_lr0.0002`**. vs Stage A val 4.1937: C λ0/0.02/0.05 plan 4.1850/4.1879/4.1968, kv_frac 0.874/0.754/0.533.
 - OOM fix 1bb72cc: training SDPA expands K/V instead of `enable_gqa` (T4 math-kernel OOM at 4K).
