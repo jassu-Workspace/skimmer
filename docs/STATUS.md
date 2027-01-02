@@ -27,7 +27,8 @@ Seed-0 main val loss (git 1bb72cc):
 - Run hours: L0 3.77, L1 ~5.1, L2 5.07, L3 ~4.9 → ~18.8 h per seed.
 - Visit 2 (2026-12-31, HOURS 9.3, 33,258 s): L1_s0 done, L2_s0 done, L3_s0 stopped at step 2787 (max_minutes); checkpoint saved.
 - Left: L3_s0 ~1.3 h + seeds 1, 2 ~37.6 h ≈ 39 GPU-h.
-- Next: visit 3 after the Sat 2 Jan 05:30 IST reset: attach visit-2 output, `HOURS = 11.5`. Then visit 4 11.5, visit 5 6.5, visit 6 ~10 h after the 9 Jan reset → gate line.
+- Visit 3 = Kaggle notebook `Phase-3` **version 4** (queued 2027-01-02 11:11 IST, GPU T4 x2, input = visit-2 output with L0–L3_s0 ckpts, `HOURS = 11.5`). Next visit attaches version 4's output.
+- Then visit 4 11.5, visit 5 6.5, visit 6 ~10 h after the 9 Jan reset → gate line.
 
 ## Next after Phase 3
 - Paper: add the 4 seed-0 curves (the `fig:main` caption still says L1 ran to 3547).
